@@ -1,0 +1,119 @@
+import AppKit
+import CoreImage
+import Foundation
+
+func stop(_ reason: String) -> Never {
+    FileHandle.standardError.write(Data((reason + "\n").utf8))
+    exit(1)
+}
+
+let home = FileManager.default.homeDirectoryForCurrentUser
+let settings = home.appendingPathComponent("Library/LaunchAgents/com.oscarwoltz.cpolar.t3code.plist")
+func discover() -> String {
+    guard let data = try? Data(contentsOf: settings),
+          let config = try? PropertyListSerialization.propertyList(from: data, format:nil) as? [String:Any],
+          let args = config["ProgramArguments"] as? [String],
+          args.contains("127.0.0.1:38777"), args.contains("-proto=https"),
+          let name = args.first(where: {$0.hasPrefix("-subdomain=")})?.dropFirst(11),
+          !name.isEmpty, let path = config["StandardOutPath"] as? String,
+          let file = FileHandle(forReadingAtPath: path) else { stop("没有找到 Studio 的 38777 HTTPS 隧道，请检查 cpolar。") }
+    defer { try? file.close() }
+    let size = file.seekToEndOfFile()
+    file.seek(toFileOffset: size > 8000000 ? size-8000000 : 0)
+    let log = String(decoding:file.readDataToEndOfFile(),as:UTF8.self)
+    let re = try! NSRegularExpression(pattern:"https://" + NSRegularExpression.escapedPattern(for:String(name)) + #"(?:\.[a-z0-9-]+)?\.cpolar\.(?:cn|com|top|net)\b"#)
+    guard let match = re.matches(in:log,range:NSRange(log.startIndex..., in:log)).last,
+          let range = Range(match.range, in:log) else { stop("没有找到当前 cpolar 域名，请核对隧道日志。") }
+    return String(log[range])
+}
+
+func studioHome() -> URL {
+    let location = home.appendingPathComponent("Library/LaunchAgents/com.t3tools.t3code.service.plist")
+    guard let data = try? Data(contentsOf:location),
+          let config = try? PropertyListSerialization.propertyList(from:data,format:nil) as? [String:Any],
+          let env = config["EnvironmentVariables"] as? [String:String],
+          let dir = env["T3CODE_HOME"], dir.hasPrefix(home.path+"/") else { stop("未找到后台服务的 T3CODE_HOME。") }
+    return URL(fileURLWithPath:dir)
+}
+let base = studioHome()
+
+func verify(_ origin:String) {
+    guard let expected = try? String(contentsOf:base.appendingPathComponent("userdata/environment-id"),encoding:.utf8).trimmingCharacters(in:.whitespacesAndNewlines),
+          !expected.isEmpty else { stop("无法核对本机 T3 服务的身份。") }
+    for endpoint in ["http://127.0.0.1:38777",origin] {
+        let curl = Process()
+        curl.executableURL = URL(fileURLWithPath:"/usr/bin/curl")
+        curl.arguments = ["-q","-fs","--noproxy","*","--max-time","8",endpoint+"/.well-known/t3/environment"]
+        let output = Pipe()
+        curl.standardOutput = output
+        curl.standardError = FileHandle.nullDevice
+        do { try curl.run() } catch { stop("无法检查隧道。") }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        curl.waitUntilExit()
+        guard curl.terminationStatus == 0,
+              let result = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+              result["environmentId"] as? String == expected,
+              result["orchestrationProtocolVersion"] as? Int == 2 else {
+            stop("无法确认 cpolar 和本机对应同一套 T3 Code，请检查隧道和服务版本。")
+        }
+    }
+}
+
+let wantsFolders = CommandLine.arguments.contains("--browse")
+func issue() -> String {
+    let tool = Process()
+    tool.environment = ProcessInfo.processInfo.environment.merging(["T3CODE_HOME":base.path]) { _,value in value }
+    tool.executableURL = home.appendingPathComponent(".t3/bin/t3")
+    tool.arguments = ["auth","pairing","create","--base-dir",base.path,
+                      "--scope","orchestration:read","--scope","orchestration:operate",
+                      "--ttl","5m","--label","T3 Pocket","--json"]
+    if wantsFolders { tool.arguments?.append(contentsOf:["--scope","filesystem:read"]) }
+    let pipe = Pipe()
+    tool.standardOutput = pipe
+    tool.standardError = FileHandle.nullDevice
+    do { try tool.run() } catch { stop("无法运行本机 T3 Code CLI。") }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    tool.waitUntilExit()
+    guard tool.terminationStatus == 0,
+          let result = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+          let token = result["credential"] as? String, !token.isEmpty else { stop("生成失败，请确认 T3 Code 正在运行。") }
+    return token
+}
+func makeQR(_ link: String) -> NSImage {
+    let qr = CIFilter(name:"CIQRCodeGenerator")!
+    qr.setValue(Data(link.utf8),forKey:"inputMessage")
+    qr.setValue("M",forKey:"inputCorrectionLevel")
+    guard let code = qr.outputImage else { stop("二维码生成失败。") }
+    let white = CIImage(color:.white).cropped(to:code.extent.insetBy(dx:-5,dy:-5))
+    let image = code.composited(over:white).transformed(by:.init(scaleX:6,y:6))
+    guard let cg = CIContext().createCGImage(image,from:image.extent) else { stop("二维码渲染失败。") }
+    return NSImage(cgImage:cg,size:image.extent.size)
+}
+let origin = discover()
+verify(origin)
+if CommandLine.arguments.contains("--check") {
+    _ = makeQR("https://studio.example/pair#token=test")
+    print("Verified local and HTTPS T3 identities and protocol v2. QR rendering OK. No credential issued.")
+    exit(0)
+}
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+app.activate(ignoringOtherApps:true)
+let confirm = NSAlert()
+confirm.messageText = "为 T3 Pocket 生成一次性配对码？"
+confirm.informativeText = "请核对你的 cpolar 地址\n\(origin)\n\n扫码设备可读取会话并向 Studio 下达指令。请只用自己的手机扫码。"
+if wantsFolders { confirm.informativeText += "\n\n此二维码还授予 T3 Code 的文件系统只读权限，用于在手机上选目录。" }
+confirm.addButton(withTitle:"生成配对码")
+confirm.addButton(withTitle:"取消")
+guard confirm.runModal() == .alertFirstButtonReturn else { exit(0) }
+let alert = NSAlert()
+alert.messageText = "在 T3 Pocket 内扫码"
+alert.informativeText = "确认地址后连接。二维码 5 分钟内有效，仅能使用一次。"
+let qr = NSImageView(image:makeQR(origin+"/pair#token="+issue()))
+qr.frame = NSRect(x:0,y:0,width:342,height:342)
+qr.imageScaling = .scaleProportionallyUpOrDown
+alert.accessoryView = qr
+alert.addButton(withTitle:"关闭")
+alert.window.sharingType = .none
+DispatchQueue.main.asyncAfter(deadline:.now()+300) { NSApp.abortModal() }
+alert.runModal()
