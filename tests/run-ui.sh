@@ -11,6 +11,11 @@ sed -i '' 's/t3pocket/t3pocketqa/' AppScope/app.json5
 sed -i '' 's/T3 Pocket/T3 测试/' AppScope/resources/base/element/string.json
 sed -i '' "s@s.origin + path@'http://127.0.0.1:45820' + path@;s@'wss://' + s.origin.slice(8)@'ws://127.0.0.1:45820'@" entry/src/main/ets/Studio.ets
 scripts/build.sh >../qa.log 2>&1
+target="${POCKET_QA_TARGET:-127.0.0.1:5555}"
+case "$target" in
+  127.0.0.1:5555|127.0.0.1:15555) ;;
+  *) printf '%s\n' 'Use the dedicated loopback HarmonyOS simulator.' >&2; exit 2 ;;
+esac
 h=/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc
-"$h" -t 127.0.0.1:5555 install -r entry/build/default/outputs/default/entry-default-unsigned.hap
-"$h" -t 127.0.0.1:5555 shell aa start -a EntryAbility -b com.oscarwoltz.t3pocketqa
+"$h" -t "$target" install -r entry/build/default/outputs/default/entry-default-unsigned.hap
+"$h" -t "$target" shell aa start -a EntryAbility -b com.oscarwoltz.t3pocketqa

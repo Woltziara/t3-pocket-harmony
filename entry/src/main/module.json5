@@ -3,6 +3,8 @@
   "deviceTypes":["phone","tablet"],"deliveryWithInstall":true,"installationFree":false,
   "pages":"$profile:main_pages",
   "requestPermissions":[{"name":"ohos.permission.INTERNET","reason":"$string:internet_reason","usedScene":{"abilities":["EntryAbility"],"when":"always"}}],
+  "extensionAbilities":[{"name":"WorkFormAbility","srcEntry":"./ets/form/WorkFormAbility.ets",
+    "type":"form","exported":true,"metadata":[{"name":"ohos.extension.form","resource":"$profile:form_config"}]}],
   "abilities":[{"name":"EntryAbility","srcEntry":"./ets/entryability/EntryAbility.ets",
     "description":"$string:module_desc","icon":"$media:layered_image","label":"$string:app_name",
     "startWindowIcon":"$media:startIcon","startWindowBackground":"$color:start_window_background","exported":true,

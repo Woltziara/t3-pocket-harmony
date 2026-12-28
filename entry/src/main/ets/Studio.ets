@@ -2,22 +2,26 @@ import { http, webSocket } from '@kit.NetworkKit'
 import { asset } from '@kit.AssetStoreKit'
 import { util } from '@kit.ArkTS'
 import { BusinessError } from '@kit.BasicServicesKit'
-import { Envelope, PhotoInfo, Receipt, uploadFrame, Command, Grant, History, Message, Pairing, Project, ProjectCreate, McpGateway, mcpGatewayFrame, FolderListing, browseFrame, Session, Shell, exchange, frame, historyPath, messages, receipt, shellPath } from './Wire'
+import { Envelope, PhotoInfo, Receipt, uploadFrame, Command, Environment, Grant, History, TimelineEntry, Pairing, Project, ProjectCreate, McpGateway, mcpGatewayFrame, FolderListing, browseFrame, QueuedRun, queuedRuns, RuntimeRequest, SecretResponse, Session, Shell, exchange, frame, historyPath, timeline, localUserMessages, receipt, shellPath, rpcFrame, streamControl, WorkflowDetail, verifiedEnvironment } from './Wire'
 
-function alias(): asset.AssetMap {
+function alias(key: string = ''): asset.AssetMap {
   const a: asset.AssetMap = new Map()
-  a.set(asset.Tag.ALIAS, new util.TextEncoder().encodeInto('T3Pocket/v1'))
+  a.set(asset.Tag.ALIAS, new util.TextEncoder().encodeInto(key ? 'T3Pocket/studio/' + key : 'T3Pocket/v1'))
   return a
 }
-export async function remember(session: Session): Promise<void> {
-  const a = alias()
+async function storeSession(session: Session, key: string = ''): Promise<void> {
+  const a = alias(key)
   a.set(asset.Tag.SECRET, new util.TextEncoder().encodeInto(JSON.stringify(session)))
   a.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_UNLOCKED)
   a.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE)
   try { await asset.add(a) } catch (e) { throw new Error('无法保存设备配对') }
 }
-export async function restore(): Promise<Session | undefined> {
-  const a = alias()
+export async function remember(session: Session): Promise<void> {
+  if (session.workspaceKey) await storeSession(session,session.workspaceKey)
+  await storeSession(session)
+}
+export async function restore(key: string = ''): Promise<Session | undefined> {
+  const a = alias(key)
   a.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL)
   try {
     const found = await asset.query(a)
@@ -29,10 +33,14 @@ export async function restore(): Promise<Session | undefined> {
     throw new Error('请先解锁手机，再读取已保存的连接')
   }
 }
-export async function forget(): Promise<void> {
-  try { await asset.remove(alias()) } catch(e) {
+async function removeSession(key: string = ''): Promise<void> {
+  try { await asset.remove(alias(key)) } catch(e) {
     if ((e as BusinessError).code !== asset.ErrorCode.NOT_FOUND) throw new Error('设备未能清除配对，请重试')
   }
+}
+export async function forget(key: string = ''): Promise<void> {
+  if (key) await removeSession(key)
+  await removeSession()
 }
 
 interface Headers {
@@ -41,7 +49,13 @@ interface Headers {
   Authorization?: string
 }
 interface Ticket { ticket: string }
-export interface Feed { lines: Message[]; limited: boolean }
+export interface Feed {
+  lines: TimelineEntry[]; localUserMessageIds: string[]; limited: boolean; eventLogId?: string; snapshotSequence?: number
+  runtimeRequests: RuntimeRequest[]
+  queued: QueuedRun[]
+}
+export class CommandRejected extends Error {}
+
 async function request(s: Session, path: string, post: boolean = false, body: string = '', contentType: string = ''): Promise<string> {
   const conn = http.createHttp()
   const headers: Headers = {
@@ -73,10 +87,16 @@ async function request(s: Session, path: string, post: boolean = false, body: st
   if (!text.trim().startsWith('{')) throw new Error('此地址没有返回 T3 数据')
   return text
 }
+export async function describe(s: Session): Promise<Environment> {
+  const raw = await request({origin:s.origin,token:''},'/.well-known/t3/environment')
+  return verifiedEnvironment(JSON.parse(raw) as Environment,s.environmentId)
+}
 export async function login(p: Pairing): Promise<Session> {
-  const grant = JSON.parse(await request({origin:p.origin,token:''},'/oauth/token',true,exchange(p.code))) as Grant
+  const target: Session = {origin:p.origin,token:''}
+  const environment = await describe(target)
+  const grant = JSON.parse(await request(target,'/oauth/token',true,exchange(p.code))) as Grant
   if (grant.token_type !== 'Bearer' || !grant.access_token) throw new Error('此服务器不支持当前配对方式')
-  return {origin:p.origin,token:grant.access_token}
+  return {origin:p.origin,token:grant.access_token,workspaceKey:util.generateRandomUUID(),environmentId:environment.environmentId}
 }
 export async function fetchShell(s: Session): Promise<Shell> {
   const data = JSON.parse(await request(s,shellPath)) as Shell
@@ -84,16 +104,79 @@ export async function fetchShell(s: Session): Promise<Shell> {
   return data
 }
 export async function fetchFeed(s: Session,id: string,full: boolean): Promise<Feed> {
-  const h = JSON.parse(await request(s,historyPath(id,!full))) as History
-  return {lines:messages(h,id),limited:!full && !!h.hasMoreHistory}
+  const h = JSON.parse(await request(s,historyPath(id,true))) as History
+  const recent = timeline(h,id)
+  let lines = recent
+  if (full && h.hasMoreHistory) {
+    const older = JSON.parse(await request(s,historyPath(id,false))) as History
+    const localIds = new Set(recent.map((line: TimelineEntry) => line.key))
+    const all = timeline(older,id)
+    const boundary = all.findIndex((line: TimelineEntry) => localIds.has(line.key))
+    if (recent.length && boundary < 0) throw new Error('历史记录尚未对齐，请重新加载')
+    lines = all.slice(0,Math.max(boundary,0)).concat(recent)
+  }
+  return {lines:lines,localUserMessageIds:localUserMessages(h,id,lines),limited:!full && !!h.hasMoreHistory,
+    runtimeRequests:h.projection?.thread?.id === id ? (h.projection.runtimeRequests ?? []) : [],
+    queued:queuedRuns(h,id),
+    eventLogId:h.eventLogId,snapshotSequence:h.snapshotSequence}
 }
 
-// One command per socket. An ambiguous disconnect must never retry a write.
-async function rpc(s: Session, body: string, operation: string): Promise<Receipt> {
+async function socketAddress(s: Session): Promise<string> {
   const t = JSON.parse(await request(s,'/api/auth/websocket-ticket',true)) as Ticket
   if (!t.ticket) throw new Error('无法取得指令通道')
+  return 'wss://' + s.origin.slice(8) + '/ws?orchestrationProtocol=2&wsTicket=' + encodeURIComponent(t.ticket)
+}
+
+function decodeEnvelope(data: string | ArrayBuffer): Envelope {
+  const raw = typeof data === 'string' ? data : util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(data))
+  return JSON.parse(raw) as Envelope
+}
+
+export function subscribe(s: Session, method: string, payload: Object,
+  receive: (value: Object) => void, disconnected: () => void): () => void {
   const ws = webSocket.createWebSocket()
-  const url = 'wss://' + s.origin.slice(8) + '/ws?orchestrationProtocol=2&wsTicket=' + encodeURIComponent(t.ticket)
+  let closed = false
+  let opened = false
+  const end = (cancel: boolean): void => {
+    if (closed) return
+    closed = true
+    clearTimeout(timeout)
+    if (cancel && opened) {
+      ws.send(streamControl('Interrupt')).catch(() => false).finally(() => { ws.close().catch(() => {}) })
+    } else ws.close().catch(() => {})
+    if (!cancel) disconnected()
+  }
+  const timeout = setTimeout(() => end(false),16000)
+  ws.on('open', () => {
+    if (closed || opened) return
+    opened = true
+    ws.send(rpcFrame(method,payload)).then((ok: boolean) => { if (!ok) end(false) }).catch(() => end(false))
+  })
+  ws.on('message', (error: BusinessError, data: string | ArrayBuffer) => {
+    if (closed) return
+    if (error) { end(false); return }
+    try {
+      const frame = decodeEnvelope(data)
+      if (frame.requestId !== '1') return
+      if (frame._tag === 'Exit') { end(false); return }
+      if (frame._tag !== 'Chunk' || !Array.isArray(frame.values)) return
+      clearTimeout(timeout)
+      ws.send(streamControl('Ack')).catch(() => end(false))
+      frame.values.forEach((value: Object) => { if (!closed) receive(value) })
+    } catch (e) { end(false) }
+  })
+  ws.on('close', () => end(false))
+  ws.on('error', () => end(false))
+  socketAddress(s).then((url: string) => {
+    if (!closed) ws.connect(url).then((ok: boolean) => { if (!ok) end(false) }).catch(() => end(false))
+  }).catch(() => end(false))
+  return () => end(true)
+}
+
+// An ambiguous disconnect must never retry a write.
+async function rpc(s: Session, body: string, operation: string): Promise<Receipt> {
+  const url = await socketAddress(s)
+  const ws = webSocket.createWebSocket()
   return new Promise<Receipt>((resolve,reject) => {
     let done = false
     let sent = false
@@ -108,7 +191,7 @@ async function rpc(s: Session, body: string, operation: string): Promise<Receipt
         reject(new Error(status === 'failed' ? 'Studio 没有返回目录。请检查此连接的目录权限，或换一个位置' : '暂时无法读取目录，请重试'))
       }
       else if (operation === 'mcp') reject(new Error('当前连接无法读取 Studio 的 MCP 网关状态'))
-      else if (status === 'failed') reject(new Error('Studio 拒绝了操作，请刷新后检查会话状态'))
+      else if (status === 'rejected') reject(new CommandRejected('Studio 拒绝了操作，请刷新后检查会话状态'))
       else reject(new Error(sent ? '未收到回执，请先查看会话再决定是否重发' : '未能建立指令通道，请重试'))
     }
     timer = setTimeout(() => finish('timeout'),16000)
@@ -118,9 +201,10 @@ async function rpc(s: Session, body: string, operation: string): Promise<Receipt
       ws.send(body).then((ok: boolean) => { if (!ok) finish('send') }).catch(() => finish('send'))
     })
     ws.on('message', (err: BusinessError, data: string | ArrayBuffer) => {
+      if (done || !sent) return
+      if (err) { finish('error'); return }
       try {
-        const raw = typeof data === 'string' ? data : util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(data))
-        const reply = JSON.parse(raw) as Envelope
+        const reply = decodeEnvelope(data)
         if (reply.requestId !== '1' || reply._tag !== 'Exit') return
         const value = reply.exit?.value
         if (operation === 'upload') {
@@ -131,8 +215,12 @@ async function rpc(s: Session, body: string, operation: string): Promise<Receipt
         } else if (operation === 'mcp') {
           finish(reply.exit?._tag === 'Success' && typeof value?.enabled === 'boolean' &&
             Array.isArray(value.servers) ? 'ok' : 'failed', value)
+        } else if (operation === 'workflow') {
+          finish(reply.exit?._tag === 'Success' ? 'ok' : 'rejected', value ?? {})
         } else {
-          finish(receipt(raw), value)
+          const outcome = reply.exit?._tag === 'Failure' ? 'rejected' :
+            receipt(JSON.stringify(reply)) === 'ok' ? 'ok' : 'protocol'
+          finish(outcome, value)
         }
       } catch (e) { finish('protocol') }
     })
@@ -145,11 +233,57 @@ async function rpc(s: Session, body: string, operation: string): Promise<Receipt
 export async function dispatch(s: Session,c: Command): Promise<void> {
   await rpc(s,frame(c),'dispatch')
 }
+export async function workflowDetail(s: Session,runId: string): Promise<WorkflowDetail> {
+  const result = await rpc(s,rpcFrame('workflows.get',{ runId:runId }),'workflow') as Object as WorkflowDetail
+  if (result.run?.runId !== runId || !Array.isArray(result.steps)) throw new Error('工作流记录不匹配')
+  return result
+}
+export async function workflowOperation(s: Session,method: string,payload: Object): Promise<void> {
+  await rpc(s,rpcFrame(method,payload),'workflow')
+}
+export async function studioRead(s: Session,method: string,payload: Object): Promise<Object> {
+  await describe(s)
+  return await rpc(s,rpcFrame(method,payload),'workflow')
+}
+interface AttachmentResource { _tag: string; attachmentId: string; fileName: string; mimeType: string }
+interface AssetRequest { resource: AttachmentResource }
+interface AssetLink { relativeUrl: string }
+export async function downloadAttachment(s: Session,info: PhotoInfo): Promise<ArrayBuffer> {
+  if (!info.id || !/^[a-zA-Z0-9_-]{1,128}$/.test(info.id) || !Number.isSafeInteger(info.sizeBytes) ||
+      info.sizeBytes < 1 || info.sizeBytes > 50*1024*1024 || !['image','file'].includes(info.type)) {
+    throw new Error('此附件无法在手机保存')
+  }
+  const payload: AssetRequest = {resource:{_tag:'attachment',attachmentId:info.id,fileName:info.name,mimeType:info.mimeType}}
+  const link = await studioRead(s,'assets.createUrl',payload) as AssetLink
+  if (!/^\/api\/assets\/(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[^/\\?#\s]+$/.test(link.relativeUrl)) {
+    throw new Error('Studio 返回的附件地址无效')
+  }
+  const conn = http.createHttp()
+  try {
+    const response = await conn.request(s.origin + link.relativeUrl,{
+      method:http.RequestMethod.GET, maxRedirects:0, usingCache:false, connectTimeout:8000, readTimeout:40000,
+      maxLimit:50*1024*1024, expectDataType:http.HttpDataType.ARRAY_BUFFER
+    })
+    if (response.responseCode !== 200 || !(response.result instanceof ArrayBuffer) ||
+        response.result.byteLength !== info.sizeBytes) throw new Error('附件未完整读取')
+    return response.result
+  } finally { conn.destroy() }
+}
+interface StoreSecret { threadId: string; value: string }
+interface SecretFile { file: string }
+export async function storePastedSecret(s: Session,threadId: string,value: string): Promise<string> {
+  const payload: StoreSecret = {threadId:threadId,value:value}
+  const result = await rpc(s,rpcFrame('secrets.storePasted',payload),'workflow') as Object as SecretFile
+  return result.file || ''
+}
+export async function answerSecret(s: Session,payload: SecretResponse): Promise<void> {
+  await rpc(s,rpcFrame('secrets.answerRequest',payload),'workflow')
+}
 export async function uploadPhoto(s: Session,info: PhotoInfo,data: ArrayBuffer): Promise<PhotoInfo> {
   const grant = await rpc(s,uploadFrame(info),'upload')
   const path = grant.relativeUrl
-  if (!grant.attachmentId || !path || !/^\/api\/attachments\/upload\/[a-zA-Z0-9_-]+[.][a-zA-Z0-9_-]+$/.test(path)) {
-    throw new Error('无法取得截图上传地址')
+  if (!grant.attachmentId || !path || !/^\/api\/attachments\/upload\/(?!\.{1,2}$)[a-zA-Z0-9_.-]+$/.test(path)) {
+    throw new Error('无法取得附件上传地址')
   }
   const conn = http.createHttp()
   try {
@@ -158,9 +292,9 @@ export async function uploadPhoto(s: Session,info: PhotoInfo,data: ArrayBuffer):
       readTimeout:45000,header:{'Content-Type':info.mimeType}
     })
     if (response.responseCode !== 204) throw new Error('上传未完成')
-  } catch(e) { throw new Error('图片上传失败，指令未发送') }
+  } catch(e) { throw new Error('附件上传失败，指令未发送') }
   finally { conn.destroy() }
-  return {id:grant.attachmentId,type:'image',name:info.name,mimeType:info.mimeType,sizeBytes:info.sizeBytes}
+  return {id:grant.attachmentId,type:info.type,name:info.name,mimeType:info.mimeType,sizeBytes:info.sizeBytes}
 }
 
 export async function addProject(s: Session, command: ProjectCreate): Promise<Project> {

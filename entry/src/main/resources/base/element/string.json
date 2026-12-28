@@ -1,1 +1,20 @@
-{"string":[{"name":"module_desc","value":"在手机上操作 Mac Studio 的 T3 Code 会话"},{"name":"internet_reason","value":"连接你配对的 T3 Code 服务"}]}
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "在手机上操作 Mac Studio 的 T3 Code 会话"
+    },
+    {
+      "name": "internet_reason",
+      "value": "连接你配对的 T3 Code 服务"
+    },
+    {
+      "name": "work_card_name",
+      "value": "Studio 工作摘要"
+    },
+    {
+      "name": "work_card_description",
+      "value": "来自 T3 Pocket 上次同步的待办数及运行数"
+    }
+  ]
+}
