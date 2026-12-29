@@ -62,6 +62,7 @@ struct Index {
   @State filterId: string = ''
   @State current: string = ''
   @State lines: TimelineEntry[] = []
+  private timelineKeys: WeakMap<TimelineEntry,string> = new WeakMap<TimelineEntry,string>()
   @State heldSend: boolean = false
   private shellVersion?: SnapshotVersion = undefined
   private feedVersion?: SnapshotVersion = undefined
@@ -537,6 +538,14 @@ struct Index {
       this.threadStreamRetryAt = Date.now() + 10000
       this.invalidateSnapshot()
     })
+  }
+  timelineKey(row: TimelineEntry): string {
+    // 快照和流式更新都替换变化的消息对象，未变化的消息可复用内容键。
+    const cached = this.timelineKeys.get(row)
+    if (cached !== undefined) return cached
+    const key = JSON.stringify(row)
+    this.timelineKeys.set(row,key)
+    return key
   }
   applyLiveText(delta: OrchestrationStreamItem): void {
     const sequence = delta.sequence
@@ -2518,7 +2527,7 @@ struct Index {
               Row() { this.bubble(m) }.width('100%')
                 .justifyContent(m.type === 'user_message' ? FlexAlign.End : FlexAlign.Start)
             }
-          }, (m: TimelineEntry) => JSON.stringify(m))
+          }, (m: TimelineEntry) => this.timelineKey(m))
         }.width('100%').layoutWeight(1).padding({ top: 13, bottom: 12, left: 16, right: 16 })
           .onScrollIndex((start: number, end: number) => {
             this.newest = end >= this.lines.length - 1
