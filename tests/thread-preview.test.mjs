@@ -58,7 +58,7 @@ test('tickets are escaped once, only sent to the paired HTTPS host and never cop
   assert.equal(uri.searchParams.get('tabId'),'a&b')
   assert.equal(uri.searchParams.get('wsTicket'),'fixture+#/?')
   const page=api.loopbackLink('http://0.0.0.0:5173/list?x=2#section')
-  assert.equal(page.url,'http://localhost:5173/list?x=2')
+  assert.equal(page.url,'http://localhost:5173/list?x=2#section')
   assert.equal(new URL(api.studioTunnel(origin,page,rows,'fixture')).pathname,'/api/preview/tunnel')
   assert.equal(api.readPreviewPage(page).split('\r\n')[0],'GET /list?x=2 HTTP/1.1')
   assert.doesNotMatch(api.readPreviewPage(page),/ticket|authorization|cookie|fixture|cpolar/i)
@@ -66,7 +66,9 @@ test('tickets are escaped once, only sent to the paired HTTPS host and never cop
   assert.deepEqual(api.viewerServers({servers:[{...source.servers[0],terminal:{threadId:'other'}}]},thread),[])
 })
 test('untrusted links, browser credentials, redirects and incomplete local pages fail before rendering',()=>{
-  for(const url of ['https://localhost:5173','javascript:x','http://localhost:0','http://localhost:65536',
+  assert.equal(api.loopbackLink('https://localhost:5173').url,'https://localhost:5173/')
+  assert.equal(api.loopbackLink('https://127.0.0.1?q=1#nav').url,'https://localhost:443/?q=1#nav')
+  for(const url of ['https://localhost@other.invalid','javascript:x','http://localhost:0','http://localhost:65536',
     'http://localhost:80/ok%0aheader','http://localhost:80//other','http://localhost@host:80',
     'http://localhost.invalid:5173','localhost:80/a\r\nX: 1','localhost:80/../\x00','http://10.0.0.1:80']) {
     assert.equal(api.loopbackLink(url),undefined,url)
@@ -227,4 +229,18 @@ test('a dropped stream fails once and a subsequent channel obtains its own ticke
   assert.equal(replacement.received.length,1)
   replacement.channel.close()
   assert.equal(fresh.closed,true)
+})
+
+test('downloads bind to the current tab and thread and ignore any event URL',()=>{
+  const info={type:'download',id:'file&tabId=b',fileName:'../a.csv',sizeBytes:3,url:'https://other.invalid'}
+  const got=api.previewDownloadNotice(JSON.stringify(info))
+  assert.equal(got.fileName,'_a.csv')
+  const link=new URL(api.previewDownloadPath('thread/a','b',got.id),origin)
+  assert.equal(link.origin,new URL(origin).origin)
+  assert.deepEqual([...link.searchParams],[['threadId','thread/a'],['tabId','b'],['id','file&tabId=b']])
+  for(const value of [{id:''},{fileName:1},{sizeBytes:-1},{sizeBytes:1.1},{sizeBytes:1073741825},{type:'control'}]){
+    assert.equal(api.previewDownloadNotice(JSON.stringify({...info,...value})),undefined)
+  }
+  assert.equal(api.viewerControl('{"type":"popup","tabId":"child"}').tabId,'child')
+  assert.equal(api.viewerControl('{"type":"popup","tabId":""}'),undefined)
 })

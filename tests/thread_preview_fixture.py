@@ -67,7 +67,16 @@ patch(" if(p==='/api/pull-requests/diff'",r""" const u=new URL(req.url)
    const [type,body]=qaFiles.get(p.slice(20))!
    return new Response(body,{headers:{'Content-Type':type,'Content-Length':String(body.length)}})
  }
+ if(p==='/qa/reset-browser' && req.method==='POST'){
+   qaURL='https://fixture.invalid/new'
+   qaSelected='new'
+   return json({reset:true})
+ }
  if(u.searchParams.get('wsTicket')==='isolated-media'){
+   if(p==='/api/preview-stream/download' && u.searchParams.get('threadId')===a.id &&
+      u.searchParams.get('tabId')==='new' && u.searchParams.get('id')==='qa-download') {
+     return new Response('QA123',{headers:{'Content-Type':'application/octet-stream','Content-Length':'5'}})
+   }
    if(p==='/api/preview-stream/ws'&&u.searchParams.get('threadId')===a.id&&['old','new'].includes(u.searchParams.get('tabId')||'')){
      if(server.upgrade(req,{data:{type:'browse',tab:u.searchParams.get('tabId')}}))return
    }
@@ -97,8 +106,13 @@ patch("},websocket:{message(ws,msg){",r"""},websocket:{open(ws){
    if(!input.startsWith('GET /')||!input.includes('\r\nHost: localhost:5173\r\n')||/authorization:|wsTicket=|cookie:/i.test(input)){
      ws.close(1008);return
    }
-   const html=Buffer.from('<h2>Loopback fixture</h2><p>Native local body</p><script>no-execute</script>')
-   ws.send(Buffer.from('HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: '+html.length+'\r\nConnection: close\r\n\r\n'))
+   const route=input.split(' ')[1]
+   const js=route==='/qa.js'
+   const body=js ? "document.getElementById('status').textContent='Tunnel script ready';document.title='QA script ready';" :
+     route==='/next' ? '<html><title>QA next</title><body>QA tunnel next</body></html>' :
+     '<html><head><title>Loopback fixture</title></head><body><h2>Loopback fixture</h2><p id="status">Native local body</p><a href="/next">QA next page</a><script src="/qa.js"></script></body></html>'
+   const html=Buffer.from(body)
+   ws.send(Buffer.from('HTTP/1.1 200 OK\r\nContent-Type: '+(js?'application/javascript':'text/html')+'; charset=utf-8\r\nContent-Length: '+html.length+'\r\nConnection: close\r\n\r\n'))
    ws.send(html)
    setTimeout(()=>ws.close(),150)
    return
@@ -107,6 +121,9 @@ patch("},websocket:{message(ws,msg){",r"""},websocket:{open(ws){
    const input=JSON.parse(msg.toString())
    if(input.type==='ack'||input.type==='mouse'||input.type==='wheel')return
    if(input.type==='history')qaURL='https://fixture.invalid/previous'
+   if (input.type==='reload' && info.tab==='new' ) {
+     ws.send(JSON.stringify({type:'download',id:'qa-download',fileName:'T3-Pocket-Test.csv',sizeBytes:5}))
+   }
    if(input.type==='reload')qaURL='https://fixture.invalid/reloaded'
    if(input.type==='navigate')qaURL='https://fixture.invalid/entered'
    if(input.type==='releaseControl'||input.type==='takeControl'){
@@ -181,10 +198,43 @@ Object.assign(feeds.get(qaTool.id)![0].item,{type:'dynamic_tool',toolName:'qa.to
 append(qaTool,'QA tool response')
 const json=(obj:any)''')
 patch(" if(p==='/api/auth/websocket-ticket/media')",r''' if(p==='/api/assets/fixture/tool.html'){
-   const html='<p>QA tool document</p><script>const pipe=new MessageChannel();parent.postMessage({t3:"t3-mcp-app-document",proof:"synthetic-proof"},"*",[pipe.port2]);</script>'
+   const html=`<p>QA tool document</p><script>
+   const pipe=new MessageChannel()
+   const request=(id,method,params)=>parent.postMessage({jsonrpc:'2.0',id,method,params},'*')
+   pipe.port1.onmessage=({data})=>{
+     if(data.alive!==undefined){pipe.port1.postMessage({alive:data.alive});return}
+     const reply=data.message
+     if(reply?.error) return
+     if(reply.id===1 && reply.result.hostCapabilities?.serverTools)
+       request(2,'resources/read',{uri:'ui://fixture/file',threadId:'bad',itemId:'bad'})
+     if(reply.id===2 && reply.result.contents?.[0]?.text==='fixture resource')
+       request(3,'tools/call',{name:'qa-edit',arguments:{key:'value'},readOnly:true})
+     if(reply.id===3 && reply.result.content?.[0]?.text==='QA OK')
+       request(4,'ui/update-model-context',{content:[{type:'text',text:'QA context'}],conversationThreadId:'bad'})
+     if(reply.id===4) request(5,'tools/call',{name:'qa-complete'})
+   }
+   parent.postMessage({t3:"t3-mcp-app-document",proof:"synthetic-proof"},"*",[pipe.port2])
+   request(1,'ui/initialize',{})
+   </script>`
    return new Response(html,{headers:{'Content-Type':'text/html'}})
  }
  if(p==='/api/auth/websocket-ticket/media')''')
+patch(" if(frame.tag==='filesystem.browse'){",r''' if(frame.tag.startsWith('mcpApps.')){
+   if(c.threadId!==qaTool.id || c.itemId!==feeds.get(qaTool.id)![0].sourceItemId){fail();return}
+   if(frame.tag==='mcpApps.readResource' && c.uri==='ui://fixture/file'){
+     ok({contents:[{uri:c.uri,text:'fixture resource'}]});return
+   }
+   if(frame.tag==='mcpApps.toolInfo' && ['qa-edit','qa-complete'].includes(c.name)){
+     ok({callable:true,readOnly:false});return
+   }
+   if(frame.tag==='mcpApps.callTool' && c.name==='qa-edit' && c.arguments?.key==='value'){
+     ok({content:[{type:'text',text:'QA OK'}]});return
+   }
+   if(frame.tag==='mcpApps.updateModelContext' && c.conversationThreadId===qaTool.id &&
+      c.content?.[0]?.text==='QA context'){ok();return}
+   fail();return
+ }
+ if(frame.tag==='filesystem.browse'){''')
 mock=mock.replace("from './review-fixture'","from '../tests/review-fixture'").replace("from './settings-fixture'","from '../tests/settings-fixture'")
 if '--attachments' in sys.argv:
     patch("const qaObservers=",r"""
@@ -209,12 +259,18 @@ feeds.get(a.id)![0].item.attachments=mediaBlobs
 const json=(obj:any)""")
 # Exercise the mobile subscription contract. A legacy getConfig fallback would hide a missing stream.
 patch('usageLimitSources:(config.usageLimitSources || []).filter((s:any)=>!!sourcesQA[s.id])','usageLimitSources:[]')
+if '--device-stream' in sys.argv:
+    from device_stream_fixture import with_device_stream
+    mock=with_device_stream(mock)
 (local/'thread-preview-mock.ts').write_text(mock)
 
 # Only rewrite the throwaway QA copy used by the parent simulator harness.
 if '--qa-endpoints' in sys.argv:
     qa=local/'qa/entry/src/main/ets'
     assert 'http://127.0.0.1:45820' in (qa/'Studio.ets').read_text()
+    page=qa/'pages/PreviewExport.ets'
+    assert page.resolve().is_relative_to((local/'qa').resolve()) and not page.is_symlink()
+    page.write_text(page.read_text().replace('this.receive(session.origin+path',"this.receive('http://127.0.0.1:45820'+path"))
     page=qa/'pages/PreviewProtocol.ts'
     assert page.resolve().is_relative_to((local/'qa').resolve()) and not page.is_symlink()
     raw=page.read_text()

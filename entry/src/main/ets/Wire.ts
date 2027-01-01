@@ -497,6 +497,7 @@ export function toolReference(output:Object|undefined,toolName:string,depth:numb
 }
 
 export interface TimelineEntry extends Message {
+  sourceItemId?:string
   embeddedTool?:EmbeddedTool
   key: string; heading: string; state: string; originThread: string; ownMessage: boolean
   itemId?: string; requestId?: string; questions?: InputQuestion[]; options?: ApprovalOption[]
@@ -507,7 +508,7 @@ export interface TimelineEntry extends Message {
   secretFields?: SecretField[]; secretDelivery?: string
 }
 export function updateTimelineText(row: TimelineEntry,text: string,streaming: boolean): TimelineEntry {
-  return {key:row.key,heading:row.heading,state:row.state,originThread:row.originThread,ownMessage:row.ownMessage,
+  return {key:row.key,heading:row.heading,state:row.state,originThread:row.originThread,ownMessage:row.ownMessage,sourceItemId:row.sourceItemId,
     type:row.type,messageId:row.messageId,text:text,createdAt:row.createdAt,updatedAt:row.updatedAt,streaming:streaming,forkable:row.forkable,attachments:row.attachments,itemId:row.itemId,runId:row.runId,
     requestId:row.requestId,questions:row.questions,options:row.options,targetThreadId:row.targetThreadId,diff:row.diff,
     secretFields:row.secretFields,secretDelivery:row.secretDelivery}
@@ -807,7 +808,7 @@ export function timeline(h: History, id: string): TimelineEntry[] {
       key:key, createdAt:m.createdAt, updatedAt:m.updatedAt, runId:m.runId, duration:durations.get(m.runId || ''), type:m.type, heading:m.type === 'assistant_message' ? phase : heading,
       state:(m.secretStatus || m.linkStatus || m.feedbackStatus || m.handoffStatus || m.status || ''),
       messageId:m.messageId || '', itemId:m.id || row.sourceItemId, requestId:m.requestId,
-      originThread:originThread, ownMessage:originThread === id && (!m.threadId || m.threadId === id) &&
+      originThread:originThread, sourceItemId:row.sourceItemId, ownMessage:originThread === id && (!m.threadId || m.threadId === id) &&
         (!row.visibility || row.visibility === 'local'),
       text:visibleWork(m), streaming:m.streaming === true,
       forkable:m.type === 'assistant_message' && m.status === 'completed' && !m.streaming &&

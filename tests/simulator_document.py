@@ -1,4 +1,4 @@
-"""Synthetic document container. Do not grant access to resources or run tools."""
+"""Synthetic document container. Only the loopback QA fixture supports these tool calls."""
 from simulator_smoke import act, wait_for, bundle, device, dump
 from simulator_workspace import click_key
 import time
@@ -19,12 +19,20 @@ def main():
     nodes=dump()
     assert not any('无法验证此工具文档' in n.get('text','') for n in nodes)
     print('MCP QA: isolated viewer launched for the tool and expanded the fixture',flush=True)
-    act('重新加载')
+    click_key('app-reload')
     time.sleep(.85)
     wait_for('qa.tools · view','允许读取资源')
+    click_key('app-read-resources')
+    wait_for('运行工具 qa-edit','允许运行','拒绝')
+    act('允许运行')
+    wait_for('更新当前对话的模型上下文','允许更新','拒绝')
+    act('允许更新')
+    wait_for('运行工具 qa-complete','允许运行','拒绝')
+    act('拒绝')
+    print('MCP QA: synthetic resource read, tool execution, context update and follow-up refusal',flush=True)
     act('‹')
     wait_for('QA tool response')
-    print('MCP QA: reload and exit to the timeline without granting resource access',flush=True)
+    print('MCP QA: reload and exit to the timeline after synthetic requests',flush=True)
 
 if __name__=='__main__':
     main()

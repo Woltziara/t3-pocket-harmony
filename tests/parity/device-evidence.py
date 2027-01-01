@@ -128,11 +128,11 @@ checkpoint('workspace','QA subscription:',"act('codex · 查看限额')",[
 
 for prefix, key, detail, residual in [
     ('Browser:', 'ThreadBrowserPreview', '过滤两标签，最近页、画面、刷新、后退、切页及交回再接管','真实流、断线后控制归属与末标签退出'),
-    ('Device:', 'ThreadDevicePreview', '两台同序列号的不同主机设备，确认画面、点旋转、切换并返回','实际旋转角度、视频编码、写控制及设备清空'),
-    ('Local:', 'ThreadLocalPreview', '过滤服务列表、打开回环正文、检查脚本文字未显示、点击刷新后正文仍在','动态网页、HTTPS 与刷新请求计数'),
+    ('Local: isolated', 'ThreadLocalPreview','隧道加载脚本、页面跳转、后退和刷新','真机 HTTPS 证书与服务'),
+    ('Local: filtered', 'ThreadLocalPreview','历史回环正文加载与刷新','真机 HTTPS 证书与服务'),
     ('Files:', 'ThreadFile', 'HTML 源码切换、EPUB 翻章与损坏重试、行锚点和返回位置、音频就绪','音频听感、原生 PDF 和真实大文件'),
     ('Attachments:', 'ThreadAttachment','消息多图往返、语音播放态和 EPUB 翻章','实际听感、保存和 PDF')]:
-    checkpoint('thread_preview',prefix,'print(\''+prefix,[(key,detail,residual)])
+    checkpoint('thread_preview',prefix,'print(\''+prefix.split(' ')[0],[(key,detail,residual)])
 
 for prefix, entries in [
     ('Terminal:', [('ThreadTerminal','两终端切换，只读态无发送、新建和关闭控件，返回原会话','真实终端写入及断线')]),
@@ -282,9 +282,15 @@ for token,route in [('project-grouping','SettingsProjectGrouping'),('new-threads
 checkpoint('group','Groups QA: editor opened', "click_key('edit-thread-group-group-example')", [
     ('ThreadGroupEdit','进入分组编辑，核对原名与解散入口，未保存返回','确认解散、名称边界及跨端更新')])
 
+checkpoint('device_stream','PASS: two host routes', "print('PASS: two host routes", [
+    ('ThreadDevicePreview','双主机解码、换向、触摸映射、返回和释放','真实 Studio 设备流')])
+checkpoint('preview_download','Download: exact fixture bytes', "print('Download: exact", [
+    ('ThreadBrowserPreview','系统保存并核对五字节内容','真实站点大文件')])
+checkpoint('document','MCP QA: synthetic resource read', "print('MCP QA: synthetic", [
+    ('ThreadMcpApp','合成资源读取、工具执行、上下文更新与拒绝后续调用','真实授权工具')])
 checkpoint('document','MCP QA: isolated viewer launched', "click_key('app-tool-view')", [
-    ('ThreadMcpApp','从工具记录进入全屏，读取权限按钮可见，未授权访问','文档内资源回读、上下文更新及工具执行')])
-checkpoint('document','MCP QA: reload and exit', "act('重新加载')", [
+    ('ThreadMcpApp','从工具记录进入全屏，确认资源读取前有授权入口','真实授权工具')])
+checkpoint('document','MCP QA: reload and exit', "print('MCP QA: reload and exit", [
     ('ThreadMcpApp','重新加载并退出全屏，恢复原时间线','设备签名资源交互')])
 checkpoint('queue','Queue QA: held row opened', "click_key('queue-edit-qa-run')", [
     ('ThreadQueue','进入队列编辑器，核对原始消息内容','保存、移动、取消和真实队列状态')])
@@ -459,7 +465,8 @@ def index_log(path):
                 called_by_entry=case=='simulator_entrypoints' and expected=='simulator_thread_actions'
                 attachment=case in ('simulator_attachments','simulator_thread_attachments') and prefix=='Attachments:'
                 shared_guard=case in ('simulator_settings_more','simulator_settings_studios','simulator_settings_access') and expected=='simulator_settings_studio' and prefix.startswith('Settings QA: synthetic Studio identity')
-                if case and expected!=case and not (called_by_entry or attachment or shared_guard):
+                stream=case=='simulator_thread_preview' and expected=='simulator_device_stream'
+                if case and expected!=case and not (stream or called_by_entry or attachment or shared_guard):
                     continue
                 if line==prefix or line.startswith(prefix) and (
                     prefix.endswith((':',' ')) or not line[len(prefix):len(prefix)+1].isalnum()):
@@ -512,7 +519,7 @@ if __name__=='__main__':
     cli.add_argument('--check',action='store_true')
     cli.add_argument('--extra',nargs='*',type=Path,default=[])
     args=cli.parse_args()
-    sources=set(local.glob('stage-*.log')) | set(local.glob('recheck25*.log')) | {log.resolve() for log in args.extra}
+    sources=set(local.glob('review26-*.log')) | set(local.glob('delta26mcp2.log')) | set(local.glob('stage-*.log')) | set(local.glob('recheck25*.log')) | {log.resolve() for log in args.extra}
     if not sources:
         cli.error('Missing .local/stage-*.log. Keep the existing index until evidence is available.')
     for log in sorted(sources):

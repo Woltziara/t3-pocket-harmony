@@ -198,7 +198,7 @@ export function subscribe(s: Session, method: string, payload: Object,
 }
 
 // An ambiguous disconnect must never retry a write.
-async function rpc(s: Session, body: string, operation: string): Promise<Receipt> {
+async function rpc(s: Session, body: string, operation: string, current?: () => boolean): Promise<Receipt> {
   const url = await socketAddress(s)
   const ws = webSocket.createWebSocket()
   return new Promise<Receipt>((resolve,reject) => {
@@ -224,6 +224,7 @@ async function rpc(s: Session, body: string, operation: string): Promise<Receipt
     timer = setTimeout(() => finish('timeout'),operation === 'read' ? 45000 : 16000)
     ws.on('open', () => {
       if (done || sent) return
+      if (current && !current()) { finish('rejected'); return }
       sent = true
       ws.send(body).then((ok: boolean) => { if (!ok) finish('send') }).catch(() => finish('send'))
     })
@@ -302,6 +303,10 @@ export async function taskWrite(s: Session,method: string,payload: Object): Prom
 export async function studioPrDiff(s: Session, payload: Object): Promise<Object> {
   await describe(s)
   return JSON.parse(await request(s,'/api/pull-requests/diff',true,JSON.stringify(payload),'application/json')) as Object
+}
+
+export async function studioMcp(s:Session,method:string,payload:Object,current:()=>boolean):Promise<Object> {
+  return await rpc(s,rpcFrame(method,payload),'workflow',current)
 }
 
 export async function studioRead(s: Session,method: string,payload: Object): Promise<Object> {

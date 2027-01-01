@@ -1,6 +1,6 @@
 # T3 Pocket 安卓对齐验收
 
-本轮见[25 条历史失败项复验](recheck-25.md)、[逐项证据](recheck-25.tsv)和[逐路由操作记录](device-evidence.tsv)。首轮状态保存在[隔离模拟器验收与剩余差异](tests-simulator-index.md)。
+[四组预览复验](recheck-preview.md)记录当前实现、真机边界和云推送依赖。上轮见[25 条历史失败项复验](recheck-25.md)、[逐项证据](recheck-25.tsv)和[逐路由操作记录](device-evidence.tsv)。首轮状态保存在[隔离模拟器验收与剩余差异](tests-simulator-index.md)。
 
 首轮结论为未通过。优先处理排队编辑被清空和运行中会话被重新排到后面。先在隔离环境复测，再验证实际设备上的用户操作。此目录只含检查和记录，不改变应用行为。
 
@@ -10,13 +10,30 @@
 
 [路由清单](routes.tsv) 从原版注册表生成。134 个注册项中，首轮部分核对 4 项，排除开发目录和两个账号相关入口，首轮另有 127 项待查，后续进度见下方全路由复核。排队编辑验证了会话内控制器，未验证独立的 ThreadQueueSheet。路由可能受平台、权限、开关限制或共用页面。嵌套操作和弹层另查，不能把未验路由计为缺失功能。
 
+## 排队文字保存 · 2027-01-01
+
+[按钮回归](../queue-save.test.mjs) 已进入默认工程测试。[差分程序](audit.mjs) 也执行同一套[排队操作检查](queue-save.mjs)。本段补充 ThreadQueue 的文字保存证据。原模拟器记录仍只覆盖打开、读原文、模型菜单和放弃。
+
+从真实 `Index.ets` 的 `queueView` 登记控件，展开两条消息，编辑第二条，把 `second` 改成 `updated · 已修改`，点保存并确认。检查确认前零写入、确认后只发一次 `queued-run.edit`、第一条不变、草稿正确清除，新建页面后通过 `Wire.queuedRuns` 读回第二条新值。另查返回、放弃、离线、他处改动、服务拒绝。实际执行启用条件、点击和输入回调、确认分支、命令构造与序列化。ArkUI 布局、确认框、网络与存储由本地夹具代替，未覆盖触屏、远端持久化及进程重启。
+
+| 同一批测试 | 338ae6e 加新测试 | 仅把保存回调改为空 |
+|---|---|---|
+| 工程测试（含安卓源码样例） | 304 项通过 | 300 项通过，4 项失败 |
+| 差分程序 | 退出 0 | 退出 1，`SAVE_NOT_PERSISTED writes=0 reopened="second"` |
+| 独立匿名技术复核 | B 正常写入和放弃 | A 未写入，仍为原值 |
+
+回归里的故障注入只在内存改回调。必须因零写入和旧值同时出现而拦截，提取错误不能通过。安卓命令依据为 `packages/client-runtime/src/operations/commands.ts` 的 `editQueuedRun`。历史候选 c260b8b2… 以完整 ETS 指纹识别，使用 `actions-v1.mjs`，不运行后续版本的队列按钮检查。历史重放应报告原始差异并退出 1，不能因缺少 SettingsIndex 退出 2。
+
+排队编辑按安卓 `use-thread-composer-state.ts` 拦截侧聊命令。运行 `node tests/parity/queue-save.mjs - . --side` 核对零写入、提示与草稿保留。
+
+
 ## 如何复跑
 
 在项目根目录使用 Node 26、Python 3 和可信的本地安卓源码。Studio 本轮目录如下，其他机器替换成相同提交的干净检出目录。脚本直接执行两端的源码片段，不需要联网、手机、账号或测试消息。
 
 ```sh
 android=.local/parity/run.XjkflXOv/android
-node --test tests/*.test.mjs
+TASK_ANDROID_SOURCE="$android" FILE_ANDROID_SOURCE="$android" node --test tests/*.test.mjs
 node scripts/check-android.mjs "$android"
 python3 -B tests/parity/geometry.py --self-test
 node tests/parity/audit.mjs "$android"

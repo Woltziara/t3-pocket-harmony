@@ -5,5 +5,5 @@
   "main": "",
   "author": "",
   "license": "",
-  "dependencies": {}
+  "dependencies": { "libdevicestream.so": "file:./src/main/cpp/types/libdevicestream" }
 }

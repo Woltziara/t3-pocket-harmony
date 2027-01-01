@@ -4,6 +4,14 @@ import { notificationManager } from '@kit.NotificationKit'
 export const reminderKey = 'pocketReminder'
 const reminderId = 1701
 
+export async function notificationAllowed():Promise<boolean> {
+  return await notificationManager.isNotificationEnabled()
+}
+
+export async function openReminderSettings(context:common.UIAbilityContext):Promise<void> {
+  await notificationManager.openNotificationSettings(context)
+}
+
 export async function askNotifications(context: common.UIAbilityContext): Promise<boolean> {
   if (!await notificationManager.isNotificationEnabled()) await notificationManager.requestEnableNotification(context)
   return await notificationManager.isNotificationEnabled()

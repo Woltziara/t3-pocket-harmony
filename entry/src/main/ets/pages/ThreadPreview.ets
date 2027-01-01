@@ -1,3 +1,8 @@
+import { common } from '@kit.AbilityKit'
+import { LocalWebPreview, LocalWebControls } from './LocalWebPreview'
+import { DeviceStream } from './DeviceStream'
+import { PreviewExport } from './PreviewExport'
+import { PreviewDownload, previewDownloadNotice } from './PreviewProtocol'
 import { image } from '@kit.ImageKit'
 import { Session } from '../Wire'
 import { studioRead, subscribe } from '../Studio'
@@ -22,6 +27,19 @@ export struct ThreadPreview {
   @Prop @Watch('restart') active:boolean=true
   @Prop initialTab:string=''
   @Prop initialUrl:string=''
+  @Prop inPanel:boolean=false
+  @Prop expandable:boolean=false
+  resize:()=>void=()=>{}
+  @State localBack:boolean=false
+  @State localForward:boolean=false
+  @State localLoading:boolean=false
+  @State saving:boolean=false
+  @State offered?:PreviewDownload=undefined
+  private web?:LocalWebControls=undefined
+  private transfer?:PreviewExport=undefined
+  private pendingTab:string=''
+  private seen:string[]=[]
+
   onExit:()=>void = () => {}
   backHandler:(handler?:()=>void)=>void = () => {}
   @State rows:ViewerChoice[]=[]
@@ -78,6 +96,9 @@ export struct ThreadPreview {
   }
   private stopViewer():void {
     this.linkRevision++
+    this.cancelSave()
+    this.web=undefined
+    this.localBack=false; this.localForward=false; this.localLoading=false
     clearTimeout(this.reconnectTimer)
     this.channel?.close()
     this.channel=undefined
@@ -96,9 +117,10 @@ export struct ThreadPreview {
     this.onExit()
   }
   back():void {
+    if (this.offered || this.saving) { this.cancelSave();return }
     if (this.panel) { this.panel=false; return }
-    if (this.mode==='local' && this.previous.length) this.openPage(this.previous[this.previous.length-1],true)
-    else this.exit()
+    if (this.mode==='local' && this.localBack && this.web) { this.web.back();return }
+    this.exit()
   }
   restart():void {
     this.disconnect()
@@ -106,6 +128,7 @@ export struct ThreadPreview {
     const identity=JSON.stringify([this.session.workspaceKey,this.session.environmentId,this.threadId,this.mode])
     if (this.bound!==identity) {
       this.bound=identity
+      this.seen=[];this.pendingTab=''
       this.current=this.initialTab
       this.previous=[]
       this.address=''
@@ -178,20 +201,32 @@ export struct ThreadPreview {
     if (!rows.length) {
       if (this.mode!=='local') { this.exit(); return }
       this.stopViewer()
+      this.address=''
+      this.entry=''
       this.status='Studio 暂未发现可读取的本地网页'
       return
     }
     if (this.mode==='local') {
       if (!this.address) {
+        if (this.entry && loopbackLink(this.entry) && this.rows.some((r:ViewerChoice) => loopbackLink(r.address)?.port===loopbackLink(this.entry)?.port)) { this.openPage(this.entry);return }
         this.status='选择 Studio 服务后打开'
         if (!this.entry) this.entry=rows[0].address
       } else {
         const previous=loopbackLink(this.address)
         if (!previous || !rows.some((item:ViewerChoice) => loopbackLink(item.address)?.port===previous.port)) {
-          this.stopViewer(); this.error='服务已从 Studio 列表移除，请选择其他服务'
+          this.stopViewer(); this.address=''; this.error='服务已从 Studio 列表移除，请选择其他服务'
         }
       }
       return
+    }
+    if (this.mode==='device') {
+      const picked=selectViewer(rows,this.current)
+      if (picked) { this.current=picked.key; this.status='' }
+      return
+    }
+    if (this.pendingTab && rows.some((row:ViewerChoice) => row.key===this.pendingTab)) {
+      this.current=this.pendingTab
+      this.pendingTab=''
     }
     const next=selectViewer(rows,this.current)
     if (!next) return
@@ -209,7 +244,9 @@ export struct ThreadPreview {
   choose(choice:ViewerChoice):void {
     if (!this.rows.some((item:ViewerChoice)=>item.key===choice.key)) return
     this.panel=false
+    this.pendingTab=''
     this.stopViewer()
+    this.pendingTab=''
     this.current=choice.key
     this.address=choice.address
     this.entry=choice.address
@@ -217,7 +254,7 @@ export struct ThreadPreview {
     this.rotation=0
     this.retries=0
     this.notice=''
-    this.startViewer(choice)
+    if (this.mode!=='device') this.startViewer(choice)
   }
 
   transport(token:number):PreviewTransport {
@@ -229,12 +266,26 @@ export struct ThreadPreview {
         old?.release().catch(()=>{})
         this.live=true
         this.error=''
-        this.status=this.mode==='device'?'设备画面 · 自动刷新':''
+        this.status=''
         this.retries=0
       },
       text:(raw:string) => {
         if (token!==this.linkRevision) return
+        const offer=previewDownloadNotice(raw)
+        if (offer && this.mode==='browser' && !this.saving && !this.offered) {
+          const key=JSON.stringify([this.current,offer.id])
+          if (!this.seen.includes(key)) {
+            this.seen=this.seen.slice(-63).concat([key])
+            this.offered=offer
+          }
+          return
+        }
         const event=viewerControl(raw)
+        if (event?.type==='popup' && event.tabId && this.mode==='browser') {
+          this.pendingTab=event.tabId
+          this.listSoon(0)
+          return
+        }
         if (event?.type==='control') {
           this.interactive=event.canOperate===true
           this.control=event.controller || ''
@@ -271,6 +322,7 @@ export struct ThreadPreview {
 
   startViewer(choice:ViewerChoice):void {
     if (!this.active || !this.alive) return
+    this.cancelSave()
     this.channel?.close()
     this.interactive=false
     this.control=''
@@ -284,21 +336,57 @@ export struct ThreadPreview {
   openPage(value:string,back:boolean=false):void {
     const target=loopbackLink(value)
     if (!target || !this.rows.some((item:ViewerChoice) => loopbackLink(item.address)?.port===target.port)) {
-      this.notice='请使用 Studio 列出的 localhost 或 127.0.0.1 的 HTTP 地址'
+      this.notice='请使用 Studio 列出的 localhost 或 127.0.0.1 的 HTTP 或 HTTPS 地址'
       return
     }
-    if (back) this.previous=this.previous.slice(0,-1)
-    else if (this.address && this.address!==target.url) this.previous=this.previous.slice(-24).concat([this.address])
     this.current=this.rows.find((item:ViewerChoice) => loopbackLink(item.address)?.port===target.port)?.key || ''
     this.panel=false
+    const reload=this.address===target.url
     this.address=target.url
     this.entry=target.url
     this.hasInput=false
-    this.notice=''; this.error=''
-    this.status='正在读取本地服务…'
-    this.stopViewer()
-    this.channel=this.transport(this.linkRevision)
-    this.channel.openLocal(target,this.rows)
+    this.notice='';this.error=''
+    this.status='正在打开本地页面…'
+    this.live=true
+    if (reload) this.web?.reload()
+    else this.web?.load(target.url)
+  }
+
+  cancelSave():void {
+    this.transfer?.cancel()
+    this.transfer=undefined
+    this.offered=undefined
+    this.saving=false
+  }
+
+  async saveOffer():Promise<void> {
+    const item=this.offered
+    const tab=this.chosen()?.tabId
+    if (this.saving || !this.active || !this.alive || !item || !tab || this.mode!=='browser') return
+    const job=new PreviewExport()
+    this.transfer=job
+    this.saving=true
+    try {
+      const saved=await job.save(this.getUIContext().getHostContext() as common.UIAbilityContext,this.session,this.threadId,tab,item)
+      if (this.transfer===job) this.notice=saved?'已保存 '+item.fileName:'已取消保存'
+    } catch (_) {
+      if (this.transfer===job) this.notice='无法保存下载，请确认连接或重新下载'
+    } finally {
+      if (this.transfer===job) this.cancelSave()
+    }
+  }
+
+  @Builder
+  downloadPanel() {
+    Column({space:8}) {
+      Text('下载完成 · '+this.offered?.fileName).fontColor(textColor).maxLines(2).fontSize(16).width('100%')
+      Text(String(this.offered?.sizeBytes || 0)+' 字节').fontColor(subdued).fontSize(13).width('100%')
+      Row({space:8}) {
+        this.icon('dismiss-download','暂不保存','暂不保存',() => this.cancelSave())
+        Button(this.saving?'正在保存…':'另存为').enabled(!this.saving).id('viewer-save-download')
+          .onClick(() => { this.saveOffer() })
+      }
+    }.padding(12).backgroundColor(fieldColor).borderRadius(12).width('100%')
   }
 
   ownsControl():boolean {
@@ -341,11 +429,14 @@ export struct ThreadPreview {
       Button('‹',{type:ButtonType.Normal}).height(44).constraintSize({minWidth:44}).padding({left:8,right:8})
         .fontColor(actionColor).backgroundColor(fieldColor).borderRadius(13).fontSize(16)
         .id('viewer-back').accessibilityText('上一页')
-        .enabled(this.mode==='local'?!!this.previous.length:this.ownsControl() && this.chosen()?.back===true)
+        .enabled(this.mode==='local'?this.localBack:this.ownsControl() && this.chosen()?.back===true)
         .onClick(() => {
-          if (this.mode==='local') this.back()
+          if (this.mode==='local') this.web?.back()
           else this.send({type:'history',delta:-1})
         })
+      if (this.mode==='local' && this.localForward) {
+        this.icon('forward','›','下一页',() => { this.web?.forward() })
+      }
       TextInput({text:this.entry,placeholder:this.mode==='local'?'http://localhost:端口':'输入网页地址'})
         .height(46).layoutWeight(1).backgroundColor(fieldColor).fontColor(textColor).maxLength(4096)
         .enabled(!this.blocked && (this.mode==='local' || this.ownsControl()))
@@ -399,8 +490,12 @@ export struct ThreadPreview {
         this.icon('exit','×','关闭预览',() => { this.exit() })
         Text(this.mode==='device'?'设备预览':this.mode==='local'?'本地预览':'浏览器预览').fontColor(textColor)
           .fontSize(19).fontWeight(FontWeight.Bold).layoutWeight(1)
-        if (this.mode==='device' && this.image) {
-          this.icon('rotate','↻','旋转画面',() => { this.rotation=(this.rotation+90)%360 })
+        if (this.expandable) {
+          if (this.inPanel) {
+            this.icon('expand','⛶','全屏预览',() => this.resize())
+          } else {
+            this.icon('expand','◫','返回检查器',() => this.resize())
+          }
         }
         if (this.rows.length) {
           Button(this.panel?'收起':(this.mode==='device'?'设备':this.mode==='local'?'服务':'标签')+' '+this.rows.length,
@@ -417,19 +512,27 @@ export struct ThreadPreview {
       if (this.error || this.blocked || (!this.rows.length && !this.busyState())) {
         Button('刷新连接').height(44).onClick(() => { this.restart() })
       }
+      if (this.offered) { this.downloadPanel() }
+      if (this.mode==='local' && this.address && this.active && !this.blocked && this.rows.length>0) {
+        LocalWebPreview({session:this.session,address:this.address,rows:this.rows,
+          bindControls:(actions?:LocalWebControls) => {this.web=actions},
+          onFailure:(message:string) => { this.status='';this.error=message },
+          onNavigation:(url:string,back:boolean,forward:boolean,loading:boolean) => {
+            if (!this.alive || !this.active || this.mode!=='local') return
+            this.localBack=back;this.localForward=forward;this.localLoading=loading
+            this.status=loading?'正在加载页面…':''
+            if (url && url!=='about:blank') {
+              this.address=url
+              if (!this.hasInput) this.entry=url
+            }
+          }
+        }).width('100%').layoutWeight(1).visibility(this.panel?Visibility.None:Visibility.Visible)
+      }
       if (this.panel || (this.mode==='local' && !this.address && this.rows.length>0)) {
         this.selection()
-      } else if (this.mode==='local' && this.live) {
-        Scroll(this.viewScroll) {
-          Column({space:12}) {
-            if (!this.html.length) { Text('无文字内容，此页面可能需要浏览器脚本').fontColor(subdued) }
-            ForEach(this.html,(block:BookBlock) => {
-              Text(block.text).fontColor(textColor).fontSize(block.kind==='title'?21:15).lineHeight(25).width('100%')
-                .fontFamily(block.kind==='pre'?'monospace':'sans-serif').copyOption(CopyOptions.LocalDevice)
-            },(block:BookBlock,index:number)=>JSON.stringify([index,block.text]))
-          }.width('100%')
-        }.width('100%').layoutWeight(1)
-      } else {
+      } else if (this.mode==='device' && this.chosen() && this.active && !this.blocked) {
+        DeviceStream({session:this.session,threadId:this.threadId,choice:this.chosen()!}).width('100%').layoutWeight(1)
+      } else if (this.mode==='browser') {
         Stack() {
           if (this.image) {
             Image(this.image).objectFit(ImageFit.Contain).width('100%').height('100%').id('thread-preview-frame')

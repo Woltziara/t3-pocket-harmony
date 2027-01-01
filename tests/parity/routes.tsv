@@ -99,14 +99,14 @@ NewTaskAttachment	AttachmentFileScreen	892	已修待设备	tasks-review.tsv#12
 NewTaskThreadSettings	NewTaskThreadSettingsRouteScreen	897	已修待设备	tasks-review.tsv#13
 ThreadTerminal	ThreadTerminalRouteScreen	902	已修待设备	threads-review.tsv#3
 ThreadInspectorFullscreen	FullscreenThreadRouteScreen	907	已修待设备	aux-review.tsv#1
-ThreadDevicePreview	DevicePreviewRouteScreen	911	确认差异	aux-review.tsv#2
-ThreadBrowserPreview	BrowserPreviewRouteScreen	916	确认差异	aux-review.tsv#3
-ThreadLocalPreview	LocalPreviewRouteScreen	921	确认差异	aux-review.tsv#4
+ThreadDevicePreview	DevicePreviewRouteScreen	911	已修待设备	aux-review.tsv#2
+ThreadBrowserPreview	BrowserPreviewRouteScreen	916	已修待设备	aux-review.tsv#3
+ThreadLocalPreview	LocalPreviewRouteScreen	921	已修待设备	aux-review.tsv#4
 ThreadReview	ReviewSheet	926	已修待设备	review-review.tsv#17
 ThreadReviewComment	ReviewCommentComposerSheet	931	已修待设备	review-review.tsv#18
 ThreadFiles	ThreadFilesTreeScreen	936	源码对应	files-review.tsv#1 files-review.tsv#2
 ThreadFile	ThreadFileScreen	941	已修待设备	files-review.tsv#3 files-review.tsv#4 files-review.tsv#5
-ThreadMcpApp	McpAppFullscreenScreen	946	确认差异	aux-review.tsv#5
+ThreadMcpApp	McpAppFullscreenScreen	946	已修待设备	aux-review.tsv#5
 ThreadAttachment	AttachmentFileScreen	951	已修待设备	aux-review.tsv#6
 ThreadSettingsSheet	ExistingThreadSettingsRouteScreen	956	已修待设备	threads-review.tsv#4
 ThreadQueue	ThreadQueueSheet	960	已修待设备	threads-review.tsv#5

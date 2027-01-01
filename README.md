@@ -6,7 +6,7 @@
 
 鸿蒙版用 ArkUI 实现，直接与自己的 Studio 配对。cpolar 提供可访问的 HTTPS 地址，扫码或手动链接完成设备授权。手机上的可用操作取决于该设备在 Studio 获得的权限。
 
-已复验 [25 项曾中断的操作](tests/parity/recheck-25.md)。设备视频流和远程旋转、浏览器检查器和下载、本地动态网页与 HTTPS、MCP 工具调用与上下文更新仍有差异。云推送和登录引导还有外部条件。逐项范围见[复验记录](tests/parity/recheck-25.tsv)和[剩余差异](tests/parity/tests-simulator-index.md)。
+[四组预览复验](tests/parity/recheck-preview.md)覆盖设备视频与旋转、浏览器分栏和下载、本地动态网页、MCP 授权与上下文更新。全展开真机已验证面板收放。远程设备需要 Studio 启用设备支持。通知设置可打开系统权限页，云端推送仍需服务端支持。此前的[25 项复验](tests/parity/recheck-25.md)保留作历史记录。
 
 ## 安装和配对
 

@@ -5,6 +5,7 @@ import { supportedLocale, languageLabel } from '../SettingsLocale'
 import { i18n } from '@kit.LocalizationKit'
 import { McpDocument } from './McpDocument'
 import { StepCluster, workflowClusters } from '../Wire'
+import { loopbackLink } from './PreviewProtocol'
 import { ThreadPreview } from './ThreadPreview'
 import { ThreadTools } from './ThreadTools'
 import { ThreadGroup } from '../Wire'
@@ -40,7 +41,7 @@ import { SearchField } from './SearchField'
 import { Usage } from './Usage'
 import { Terminal } from './Terminal'
 import { choose, chooseDocument, Photo, saveDocument, storeQueuedAttachment, readQueuedAttachment, removeQueuedAttachment } from '../Photo'
-import { askNotifications, cancelReminder, notifyLocally, reminderKey } from '../Reminder'
+import { openReminderSettings, notificationAllowed, askNotifications, cancelReminder, notifyLocally, reminderKey } from '../Reminder'
 import { spokenText, MarkdownBlock, MarkdownSpan, displayBlocks, markdownInline, markdownLink, studioThreadId } from '../Markdown'
 import { OfflineEntry, offlineMatches, SnapshotVersion, PendingSend, TextDelta, appendTextDelta, matchesSend, acceptSnapshot, threadStreamChanged } from '../Recovery'
 import { answerSecret, storePastedSecret, CommandRejected, uploadPhoto, addProject, describe, dispatch, downloadAttachment, fetchFeed, fetchFolders, fetchMcp, fetchShell, forget, login, remember, restore, studioRead, subscribe, workflowDetail, workflowOperation } from '../Studio'
@@ -188,6 +189,8 @@ struct Index {
   private previewBack?:()=>void
   @State watchSource:string=''
   @State previewMode:string='browser'
+  @State previewExpanded:boolean=false
+  @State linkedPreviewUrl:string=''
   private workspaceBack?: () => void
   private linkedDocument: string = ''
   @State allProjectSources:boolean=false
@@ -264,6 +267,8 @@ struct Index {
   @State title: string = ''
   @State selectedModel: number = 0
   @State reminders: boolean = false
+  @State notificationBlocked:boolean=false
+  private enablingReminders:boolean=false
   @State alertId: string = ''
   @State alertText: string = ''
   @State newest: boolean = true
@@ -519,7 +524,7 @@ struct Index {
     return this.foldList || (this.wide && !this.docked ? Math.min(preferred,this.contentWidth()-48) : preferred)
   }
   filePanel(): boolean {
-    return this.screen === 'workspace' && androidInspectorWidth(this.viewportWidth,this.wide) > 0 && !!this.current && !!this.workspaceProject
+    return (this.screen === 'workspace' || (this.screen==='preview' && !this.previewExpanded)) && androidInspectorWidth(this.viewportWidth,this.wide) > 0 && !!this.current && !!this.workspaceProject
   }
   showCompanion(): boolean {
     return !(this.foldList && this.sidebarVisible()) && !this.filePanel() && this.sideOpen && !!this.current && this.wide &&
@@ -567,6 +572,7 @@ struct Index {
   onPageShow(): void {
     this.onPosture()
     this.active = true
+    this.checkReminderAccess()
     this.environment = undefined
     if (this.screen === 'desk' && !this.refreshing) this.sync()
     if (this.screen === 'workflows') this.watchWorkflows()
@@ -1615,6 +1621,10 @@ struct Index {
       return
     }
     if (type === 'queued-run.edit' && (row.id !== this.editQueuedId || !this.editQueuedText.trim())) return
+    if (type === 'queued-run.edit' && /^\/(?:side|btw)(?=\s|$)/i.test(this.editQueuedText.trim())) {
+      this.feedback = '排队消息不能改为侧聊，请在输入框发起侧聊'
+      return
+    }
     const command: Command = {type:type, commandId:util.generateRandomUUID(), threadId:this.current,
       runId:row.id,createdBy:'user',creationSource:'mobile',
       text:type === 'queued-run.edit' ? this.editQueuedText : undefined,
@@ -1702,13 +1712,30 @@ struct Index {
     }
     updateWorkSummary(context,summary).catch(() => {})
   }
+  async checkReminderAccess():Promise<void> {
+    try { this.notificationBlocked=!await notificationAllowed() }
+    catch (_) { this.notificationBlocked=true }
+  }
+  async manageReminders():Promise<void> {
+    const context=this.getUIContext().getHostContext() as common.UIAbilityContext
+    try {
+      await openReminderSettings(context)
+      await this.checkReminderAccess()
+    } catch (_) {
+      this.feedback='可在手机设置 → 通知和状态栏 → 应用通知中设置权限'
+    }
+  }
   async toggleReminders(): Promise<void> {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+    if (this.enablingReminders) return
     if (this.reminders) {
       this.reminders = false
       await cancelReminder()
     } else {
+      this.enablingReminders=true
       try { this.reminders = await askNotifications(context) } catch (e) { this.reminders = false }
+      finally { this.enablingReminders=false }
+      this.notificationBlocked=!this.reminders
       if (!this.reminders) this.feedback = '系统通知权限尚未开启'
     }
     await this.saveSettings()
@@ -2011,11 +2038,11 @@ struct Index {
     } catch (e) { this.archiveError = (e as Error).message }
     finally { this.pending = false; this.archiveBusy = false }
   }
-  showPreview(mode:string):void {
+  showPreview(mode:string,initialUrl:string=''):void {
     const thread=this.thread()
     if (!thread || this.offline || this.pending) return
     this.openWorkspace(thread.projectId)
-    if (this.screen==='workspace') { this.previewMode=mode; this.screen='preview' }
+    if (this.screen==='workspace') { this.linkedPreviewUrl=initialUrl; this.previewExpanded=false; this.previewMode=mode; this.screen='preview' }
   }
 
   openTerminal(): void {
@@ -2085,6 +2112,7 @@ struct Index {
   closeWorkspace(): void {
     this.watchSource=''
     this.previewBack=undefined
+    this.linkedPreviewUrl=''
     this.workspaceBack = undefined
     this.linkedDocument = ''
     this.workspaceProject = undefined
@@ -2906,7 +2934,11 @@ struct Index {
       this.settingLink('系统输入法', '打开手机设置，查看或更换当前键盘', () => this.chooseKeyboard())
     } else if (section === 'notifications') {
       this.settingLink(this.reminders ? '关闭本机工作提醒' : '开启本机工作提醒',
-        '应用同步到待办或结果后，可显示系统通知。远程后台推送当前不可用。', () => this.toggleReminders())
+        '应用在前台同步到待办或结果时提醒。关闭应用后不会接收新任务通知。', () => this.toggleReminders())
+      this.settingLink('系统通知权限',this.notificationBlocked?'未开启 · 前往系统设置':'检查横幅、锁屏提醒与声音',() => this.manageReminders())
+      Text('云推送').fontSize(15).fontColor(ink).width('100%')
+      Text('当前直连 Studio。上游推送服务只接受 iOS 和 Android 注册，暂不支持鸿蒙推送。')
+        .fontSize(13).fontColor(grey).width('100%')
     } else if (section === 'providers') {
       Text('Studio').fontSize(13).fontWeight(FontWeight.Medium).fontColor(grey).margin({ top: 8 })
       this.settingLink('刷新 Studio 模型与命令',this.catalogError || '读取已连接 Studio 的目录',() => this.loadCatalog())
@@ -3768,6 +3800,15 @@ struct Index {
   }
   confirmLink(address: string): void {
     if (!markdownLink(address)) return
+    const local=loopbackLink(address)
+    if (local && this.current && this.screen==='desk') {
+      this.getUIContext().showAlertDialog({
+        title:'打开 Studio 本地服务？',message:local.url,
+        primaryButton:{value:'取消',action:()=>{}},
+        secondaryButton:{value:'在检查器中打开',action:()=>this.showPreview('local',local.url)}
+      })
+      return
+    }
     this.getUIContext().showAlertDialog({
       title:'打开链接', message:address,
       primaryButton:{value:'返回',action:() => {}},
@@ -4190,7 +4231,7 @@ struct Index {
         ForEach(m.activity ?? [], (item: TimelineEntry) => {
           Column({space: 4}) {
             if (item.embeddedTool) {
-              McpDocument({session:this.session,app:item.embeddedTool,itemId:item.itemId || '',threadId:this.current,active:this.active && this.screen==='desk'})
+              McpDocument({session:this.session,app:item.embeddedTool,itemId:item.sourceItemId || item.itemId || '',threadId:item.originThread,conversationThreadId:this.current,active:this.active && this.screen==='desk'})
             }
             if (item.type === 'reasoning') {
               Text() {
@@ -4365,7 +4406,7 @@ struct Index {
         Text([m.heading,itemState(m.state)].filter(Boolean).join(' · ')).fontSize(13).fontColor(accent)
       }
       if (m.embeddedTool) {
-        McpDocument({session:this.session,app:m.embeddedTool,itemId:m.itemId || '',threadId:this.current,
+        McpDocument({session:this.session,app:m.embeddedTool,itemId:m.sourceItemId || m.itemId || '',threadId:m.originThread,conversationThreadId:this.current,
           active:this.active && this.screen==='desk'})
       }
       if (m.streaming) { Text('正在回复…').fontSize(12).fontColor(accent) }
@@ -5470,9 +5511,6 @@ struct Index {
           inspectRun:(id:string) => { this.leaveThreadTools(); this.enterWorkflows(id) },
           close:() => this.leaveThreadTools(), navigate:(id:string) => { this.leaveThreadTools(); this.open(id) },
           backHandler:(handler?:() => void) => { this.toolBack=handler }})
-      } else if (this.screen === 'preview' && this.current) {
-        ThreadPreview({session:this.session,threadId:this.current,mode:this.previewMode,active:this.active,
-          onExit:() => this.closeWorkspace(),backHandler:(callback?:()=>void) => {this.previewBack=callback}})
       } else if (this.screen === 'git' && this.workspaceProject) {
         ReviewPanel({session:this.session,projectId:this.workspaceProject.id,source:this.watchSource,threadId:this.current,
           cwd:this.markdownRoot(),links:JSON.stringify(this.thread()?.pullRequests || []),
@@ -5585,8 +5623,15 @@ struct Index {
           }.width('100%').constraintSize({ minHeight: 30 }).padding({ left: 16, right: 8 }).backgroundColor(paper)
         }
           }.height('100%').layoutWeight(1)
-            .visibility(this.screen === 'workspace' && !this.filePanel() ? Visibility.None : Visibility.Visible)
-          if (this.screen === 'workspace' && this.workspaceProject) {
+            .visibility((this.screen === 'workspace' || this.screen==='preview') && !this.filePanel() ? Visibility.None : Visibility.Visible)
+          if (this.screen === 'preview' && this.current) {
+            Column() {
+              ThreadPreview({session:this.session,threadId:this.current,mode:this.previewMode,active:this.active,initialUrl:this.linkedPreviewUrl,
+                inPanel:this.filePanel(),expandable:androidInspectorWidth(this.viewportWidth,this.wide)>0,
+                resize:()=>{this.previewExpanded=!this.previewExpanded},
+                onExit:() => this.closeWorkspace(),backHandler:(callback?:()=>void) => {this.previewBack=callback}})
+            }.width(this.filePanel()?androidInspectorWidth(this.viewportWidth,this.wide):'100%').height('100%')
+          } else if (this.screen === 'workspace' && this.workspaceProject) {
             Column() {
               Workspace({projects:this.projects,aggregateSources:this.allProjectSources,initialPath:this.linkedDocument,backHandler:(callback: () => void) => { this.workspaceBack = callback },
                 onTab:(mode: string) => this.rememberProjectTab(mode),project:this.workspaceProject,session:this.session,initialMode:this.workspaceMode,

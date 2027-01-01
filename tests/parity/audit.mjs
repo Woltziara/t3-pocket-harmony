@@ -39,7 +39,15 @@ function run(){
   console.log('Registered routes (not verified journeys)',registered.length,Object.fromEntries(
     [...new Set(matrix.map(r=>r[3]))].map(s=>[s,matrix.filter(r=>r[3]===s).length])))
   let status=0
-  for(const file of ['usage.mjs','documents.mjs','markdown.mjs','actions.mjs']){
+  // The initial ETS snapshot predates SettingsIndex and the queue draft editor.
+  // Do not infer a legacy version from missing files or a failed check.
+  const original=before==='c260b8b26d5f4ec9d7a92e1c5548c5ebca8f3a352b5c4d69e717f732b359a25d'
+  const probes=['usage.mjs','documents.mjs','markdown.mjs']
+  if(original){
+    console.log('Historical replay: actions-v1, new queue save probe not evaluated')
+    probes.push('actions-v1.mjs')
+  } else probes.push('actions.mjs','queue-save.mjs')
+  for(const file of probes){
     const r=spawnSync(process.execPath,[join(here,file),upstream,app],{encoding:'utf8'})
     process.stdout.write(r.stdout||'')
     if(r.stderr)process.stderr.write(r.stderr)

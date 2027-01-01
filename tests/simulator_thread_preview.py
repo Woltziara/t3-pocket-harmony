@@ -81,11 +81,31 @@ def reveal(selection):
     raise AssertionError(selection)
 
 def thread_previews():
+    # Reset only project-specific browser history inside our loopback fixture.
+    import urllib.request
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(urllib.request.Request('http://127.0.0.1:45820/qa/reset-browser',data=b''),timeout=3) as response:
+        assert response.status==200
     menu('浏览器预览')
     rows=wait_for('标签 2','可操作','https://fixture.invalid/new')
     frame()
+    if any(i.get('key')=='viewer-expand' for i in dump()):
+        def preview_width():
+            rows=wait_for('https://fixture.invalid/new')
+            box=bounds(next(n for n in rows if n.get('key')=='thread-preview-frame'))
+            return box[2]-box[0]
+        before=preview_width()
+        click_key('viewer-expand')
+        assert preview_width()>before
+        click_key('viewer-expand')
+        assert abs(preview_width()-before)<=2
+        print('Inspector: expanded and restored the same tab and frame width',flush=True)
     icon('刷新页面','打开网页')
-    wait_for('https://fixture.invalid/reloaded','可操作')
+    wait_for('https://fixture.invalid/reloaded','可操作','另存为','暂不保存')
+    click_key('viewer-dismiss-download')
+    time.sleep(.5)
+    assert not any(row.get('key')=='viewer-save-download' for row in dump())
+    print('Browser download: metadata offered and dismissed without writing',flush=True)
     icon('上一页')
     wait_for('https://fixture.invalid/previous','可操作')
     icon('选择预览')
@@ -100,29 +120,19 @@ def thread_previews():
     wait_for('可操作')
     print('Browser: filtered 2 tabs, latest, refresh, history, switch, release and take control.',flush=True)
     check_back()
-    menu('设备预览')
-    frame()
-    wait_for('设备 2')
-    icon('旋转画面')
-    icon('选择预览')
-    rows=wait_for('QA Android · Beta')
-    assert not any('hidden' in value for value in texts(rows))
-    act('QA Android · Beta')
-    frame()
-    icon('选择预览')
-    wait_for('✓  QA Android · Beta','QA iOS · Alpha')
-    act('QA iOS · Alpha')
-    frame()
-    print('Device: two hosts with the same serial, frame rotation and return.',flush=True)
-    check_back()
+    from simulator_device_stream import run as device_stream
+    device_stream()
     menu('本地预览')
     wait_for('服务 1','localhost:5173')
     act('localhost:5173')
-    rows=wait_for('Loopback fixture','Native local body')
-    assert not any('no-execute' in value for value in texts(rows))
+    wait_for('Loopback fixture','Tunnel script ready','QA next page')
+    act('QA next page')
+    wait_for('QA tunnel next','http://localhost:5173/next')
+    icon('上一页')
+    wait_for('Tunnel script ready','http://localhost:5173/')
     icon('刷新页面','打开网页')
-    wait_for('Loopback fixture','Native local body')
-    print('Local: discovered loopback only, HTTP body through paired Studio tunnel and refresh.',flush=True)
+    wait_for('Tunnel script ready','http://localhost:5173/')
+    print('Local: isolated ArkWeb loads a script via a second Studio socket, navigates, goes back and reloads.',flush=True)
     check_back()
 
 def files():

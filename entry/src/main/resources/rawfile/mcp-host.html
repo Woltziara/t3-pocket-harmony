@@ -7,42 +7,120 @@
 <script>
 'use strict'
 let dispose = () => {}
-let resourceChannel
+let incoming
 let nextRequest = 0
 window.addEventListener('message', event => {
   if ((event.source !== window && event.source !== null) || event.data !== 'pocket-resources' || event.ports.length !== 1) return
-  if (resourceChannel) resourceChannel.close()
-  resourceChannel = event.ports[0]
-  resourceChannel.start()
+  incoming?.close()
+  incoming = event.ports[0]
+  incoming.start()
 })
-function mountDocument(html, proof) {
+function mountDocument(html, proof, enabled=false) {
   dispose()
+  let resourceChannel
+  const connect = () => {
+    if (!enabled || resourceChannel || !incoming) return
+    resourceChannel=incoming
+    incoming=undefined
+    resourceChannel.addEventListener('message',resource)
+    for (const [seq,request] of pending) resourceChannel.postMessage(request.raw)
+  }
+  const attach = () => connect()
+  window.addEventListener('message',attach)
   const frame = document.createElement('iframe')
   frame.setAttribute('sandbox', 'allow-scripts')
   frame.setAttribute('referrerpolicy', 'no-referrer')
   frame.setAttribute('allow', "camera 'none'; microphone 'none'; clipboard-read 'none'; geolocation 'none'; clipboard-write 'none'")
   const state = document.querySelector('#state')
-  let port, timeout
+  let port, timeout, closed=false, loaded=false
   const pending = new Map()
+  const probes = new Map()
+  const respond = response => port.postMessage({message:response,origin:'null'})
   const resource = event => {
-    if (!port || !frame.isConnected || typeof event.data !== 'string') return
+    if (closed || !port || !frame.isConnected || typeof event.data !== 'string') return
     const reply = JSON.parse(event.data)
     const request = pending.get(reply.seq)
     if (!request) return
     pending.delete(reply.seq)
     const response = {jsonrpc:'2.0',id:request.id}
     if (reply.data) response.result=reply.data
-    else response.error={code:-32000,message:'Resource unavailable'}
-    port.postMessage({message:response,origin:'null'})
+    else response.error={code:-32000,message:reply.error || 'Request failed'}
+    respond(response)
   }
   const close = () => {
+    if (closed) return
+    closed=true
+    window.removeEventListener('message',attach)
     window.removeEventListener('message', verify)
+    window.removeEventListener('message', dispatch)
+    window.removeEventListener('pagehide',close)
     clearTimeout(timeout)
     if (port) port.close()
-    frame.removeDispatcher?.()
     pending.clear()
-    if (resourceChannel) resourceChannel.removeEventListener('message',resource)
+    probes.clear()
+    if (resourceChannel) {
+      resourceChannel.removeEventListener('message',resource)
+      resourceChannel.postMessage('closed')
+      resourceChannel.close()
+      resourceChannel=undefined
+    }
     frame.remove()
+    state.hidden=false
+    state.textContent='工具文档已关闭，请重新加载。'
+  }
+  const record = value => value && typeof value==='object' && !Array.isArray(value)
+  const dispatch = event => {
+    const message=event.data
+    if (event.source !== frame.contentWindow || message?.jsonrpc !== '2.0' ||
+        typeof message.method !== 'string' || !port || !frame.isConnected ||
+        !['string','number'].includes(typeof message.id)) return
+    const {method,id}=message
+    const params=message.params===undefined?{}:message.params
+    const response={jsonrpc:'2.0',id}
+    const fail=(code,message)=>respond({...response,error:{code,message}})
+    if (method==='ui/initialize') {
+      response.result={
+        protocolVersion:'2026-01-26',hostInfo:{name:'T3 Pocket',version:'0.1.7'},
+        hostCapabilities:enabled?{serverResources:{},serverTools:{},updateModelContext:{text:{},structuredContent:{}}}:{},
+        hostContext:{displayMode:'fullscreen',availableDisplayModes:['fullscreen'],platform:'mobile',
+          locale:navigator.language,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}
+      }
+    } else if (method==='ui/request-display-mode') {
+      response.result={mode:'fullscreen'}
+    } else if (method==='ping') {
+      response.result={}
+    } else {
+      if (!enabled || !['resources/read','tools/call','ui/update-model-context'].includes(method))
+        return fail(-32601,'Unavailable in this viewer')
+      if (!record(params)) return fail(-32602,'Expected object parameters')
+      if (pending.size+probes.size>=4) return fail(-32000,'Too many requests in flight')
+      const seq=nextRequest+1
+      let payload
+      if (method==='resources/read') {
+        const uri=params.uri
+        if (typeof uri!=='string' || !uri.trim() || uri.length>4096) return fail(-32602,'Invalid URI')
+        payload={seq,uri}
+      } else if (method==='tools/call') {
+        const args=params.arguments===undefined?{}:params.arguments
+        if (typeof params.name!=='string' || !params.name.trim() || !record(args))
+          return fail(-32602,'Expected a tool name and object arguments')
+        payload={seq,method,name:params.name,arguments:args}
+      } else {
+        const {content,structuredContent}=params
+        if ((content!==undefined && !Array.isArray(content)) ||
+            (structuredContent!==undefined && !record(structuredContent)))
+          return fail(-32602,'Expected content blocks or structured content')
+        payload={seq,method,content,structuredContent}
+      }
+      let raw
+      try {raw=JSON.stringify(payload)} catch {return fail(-32602,'Invalid arguments')}
+      if (raw.length>32768) return fail(-32602,'Request too large')
+      nextRequest=seq
+      probes.set(seq,{id,raw})
+      port.postMessage({alive:seq})
+      return
+    }
+    respond(response)
   }
   const verify = event => {
     if (event.source !== frame.contentWindow || !event.data || event.data.t3 !== 't3-mcp-app-document' ||
@@ -50,38 +128,17 @@ function mountDocument(html, proof) {
     window.removeEventListener('message', verify)
     clearTimeout(timeout)
     port = event.ports[0]
-    if (resourceChannel) resourceChannel.addEventListener('message',resource)
+    connect()
     port.onmessage = event => {
-      if (event.data?.closed) close()
-      else if (event.data?.alive) port.postMessage({alive:event.data.alive})
-    }
-    const dispatch = event => {
-      const message = event.data
-      if (event.source !== frame.contentWindow || message?.jsonrpc !== '2.0' ||
-          typeof message.method !== 'string' || !port || !frame.isConnected) return
-      if (message.id === undefined || !['string','number'].includes(typeof message.id)) return
-      const response = {jsonrpc:'2.0',id:message.id}
-      if (message.method === 'ui/initialize') {
-        response.result = {
-          protocolVersion:'2026-01-26',hostInfo:{name:'T3 Pocket',version:'0.1.7'},
-          hostCapabilities:resourceChannel?{serverResources:{}}:{},hostContext:{displayMode:'fullscreen',platform:'mobile',
-          locale:navigator.language,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}
-        }
-      } else if (message.method === 'resources/read' && resourceChannel &&
-        typeof message.params?.uri === 'string' && message.params.uri.length <= 4096 && pending.size<4) {
-        const seq=++nextRequest
-        pending.set(seq,{id:message.id})
-        resourceChannel.postMessage(JSON.stringify({seq,uri:message.params.uri}))
-        return
-      } else if (message.method === 'ui/request-display-mode') {
-        response.result = {mode:'fullscreen'}
-      } else {
-        response.error={code:-32601,message:'Unavailable in this viewer'}
-      }
-      port.postMessage({message:response,origin:'null'})
+      if (event.data?.closed) return close()
+      const seq=event.data?.alive
+      const request=probes.get(seq)
+      if (!request || closed || !frame.isConnected) return
+      probes.delete(seq)
+      pending.set(seq,request)
+      resourceChannel?.postMessage(request.raw)
     }
     window.addEventListener('message',dispatch)
-    frame.removeDispatcher=()=>window.removeEventListener('message',dispatch)
     state.hidden = true
     frame.style.visibility = 'visible'
   }
@@ -89,6 +146,7 @@ function mountDocument(html, proof) {
   window.addEventListener('pagehide',close,{once:true})
   window.addEventListener('message',verify)
   timeout=setTimeout(() => {close();state.textContent='此工具页未能通过 Studio 文档验证，返回后可重试。'},5000)
+  frame.onload=()=>{if (loaded) close(); loaded=true}
   frame.style.visibility='hidden'
   frame.srcdoc=html
   document.body.appendChild(frame)

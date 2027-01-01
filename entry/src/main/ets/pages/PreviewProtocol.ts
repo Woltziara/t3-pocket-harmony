@@ -32,6 +32,7 @@ export interface ViewerChoice {
   hostId?:string
   deviceId?:string
   ios?:boolean
+  serveSimOnly?:boolean
   back?:boolean
   forward?:boolean
 }
@@ -43,6 +44,10 @@ interface PreviewPolicy {limits?:PreviewLimits}
 export interface PreviewSettings {environment:PreviewEnvironment;settings?:PreviewSetting;managedPolicy?:PreviewPolicy}
 export interface ViewerMessage {
   type:string
+  id?:string
+  tabId?:string
+  fileName?:string
+  sizeBytes?:number
   canOperate?:boolean
   controller?:string
   generation?:number
@@ -102,7 +107,7 @@ export function viewerDevices(snapshot:DeviceSnapshot,thread:string):ViewerChoic
     const name=row?.name || (item.platform==='ios' ? 'iOS 模拟器' : 'Android 模拟器')
     devices.push({key:JSON.stringify([item.hostId,item.deviceId]),hostId:item.hostId,deviceId:item.deviceId,
       title:name+(host?.label ? ' · '+host.label : ''),address:row?.version || item.platform,
-      ios:item.platform==='ios' || host?.kind==='simlock'})
+      serveSimOnly:host?.kind==='simlock',ios:item.platform==='ios' || host?.kind==='simlock'})
   }
   return devices
 }
@@ -141,13 +146,14 @@ export interface LoopbackLink { url:string; port:number; resource:string }
 export function loopbackLink(input:string):LoopbackLink | undefined {
   const text=input.trim()
   if (text.length>4096 || /[^\x21-\x7e]|\\/.test(text)) return undefined
-  const match=text.match(/^(?:http:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::([1-9]\d{0,4}))?([/?][^#]*)?(?:#.*)?$/i)
+  const match=text.match(/^(?:(https?):\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::([1-9]\d{0,4}))?([/?][^#]*)?(#.*)?$/i)
   if (!match) return undefined
-  const port=Number(match[1] || '80')
-  const path=match[2] || '/'
+  const scheme=(match[1] || 'http').toLowerCase()
+  const port=Number(match[2] || (scheme==='https'?'443':'80'))
+  const path=match[3] || '/'
   if (port>65535 || path.startsWith('//') || /%(?:0a|0d|00)/i.test(path)) return undefined
   const resource=path[0]==='?' ? '/'+path : path
-  return {url:'http://localhost:'+port+resource,port:port,resource:resource}
+  return {url:scheme+'://localhost:'+port+resource+(match[4] || ''),port:port,resource:resource}
 }
 
 export function viewerServers(snapshot:ServerSnapshot,thread:string):ViewerChoice[] {
@@ -204,10 +210,28 @@ export function previewBody(text:string):string {
   throw new Error('本地页面内容不完整')
 }
 
+export interface PreviewDownload { id:string; fileName:string; sizeBytes:number }
+export function previewDownloadNotice(raw:string):PreviewDownload | undefined {
+  if (!raw || raw.length>16384 || !raw.includes('download')) return undefined
+  try {
+    const msg=JSON.parse(raw) as ViewerMessage
+    if (msg.type!=='download' || !msg.id || !safeId(msg.id) || typeof msg.fileName!=='string' ||
+      typeof msg.sizeBytes!=='number' || !Number.isSafeInteger(msg.sizeBytes) || msg.sizeBytes<0 || msg.sizeBytes>1073741824) return undefined
+    const name=msg.fileName.replace(/[\x00-\x1f\x7f\\\/:\u202a-\u202e\u2066-\u2069]/g,'_').trim().replace(/^\.+/,'').slice(0,160)
+    return {id:msg.id,fileName:name || 'download',sizeBytes:msg.sizeBytes}
+  } catch (_) { return undefined }
+}
+
+export function previewDownloadPath(thread:string,tab:string,id:string):string {
+  if (!safeId(thread) || !safeId(tab) || !safeId(id)) throw new Error('下载标识无效')
+  return '/api/preview-stream/download?threadId='+encodeURIComponent(thread)+'&tabId='+encodeURIComponent(tab)+'&id='+encodeURIComponent(id)
+}
+
 export function viewerControl(raw:string):ViewerMessage | undefined {
   if (!raw || raw.length>65536) return undefined
   try {
     const row=JSON.parse(raw) as ViewerMessage
+    if (row?.type==='popup' && row.tabId && safeId(row.tabId)) return row
     if (row?.type==='control' && typeof row.canOperate==='boolean' && Number.isInteger(row.generation) &&
        ['you','agent','another-viewer','unclaimed'].includes(row.controller || '')) return row
     if (row?.type==='viewport' && Number.isInteger(row.width) && Number.isInteger(row.height) &&
