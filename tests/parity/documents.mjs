@@ -43,9 +43,15 @@ const mediaBranch=workspace.match(/if \(([^\n]+)\) \{\n\s*DocumentMedia\(\{sessi
 const tableBranch=current?workspace.match(/else if \(([^\n]+)\) this.tableBlocks\(this.file.table\)/)[1]:'false'
 const previewBranch=current?workspace.match(/else if \(([^\n]+)\) this.textBlocks\(markdownPreview\(this.file.contents\)\)/)[1]:workspace.match(/else if \(([^\n]+)\) this.textBlocks\(this.file.contents\)/)[1]
 assert(method)
-assert.match(workspace,/Text\(this.file.contents.slice\(0,160000\)\)\.width/)
+const paged=workspace.includes('this.sourceWindow(this.file.contents)')
+if(paged){
+  assert.match(workspace,/Text\(contents.slice\(0,160000\)\)\.width/)
+  assert.match(workspace,/this\.sourcePage\+\+/)
+  assert.match(workspace,/this\.sourcePage--/)
+}else assert.match(workspace,/Text\(this.file.contents.slice\(0,160000\)\)\.width/)
 const fixture=compile([
   'class Page {revision=0; project={workspaceRoot:"/fixture"}; scrollDocument(){}',
+  ...(paged ? [workspace.match(/^  setSource\([\s\S]*?^  \}/m)[0]]:[]),
   method,
   'getTable(){return ('+tableBranch+') ? this.file.table : undefined}',
   'resolve(){return {mode:('+mediaBranch+') || this.getTable() || ('+previewBranch+') ? "preview":"source",toggle:!!('+button+')}}',

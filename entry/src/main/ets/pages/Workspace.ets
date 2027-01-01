@@ -3,13 +3,13 @@ import { ReviewPanel } from './ReviewPanel'
 import { ReviewFilters } from './ReviewFilters'
 import { FilterScope, SourceQuery, listRequest } from './ReviewData'
 import { BookReader } from './BookReader'
-import { documentKind, sourceFragments, isTableFile, markdownPreview, tablePreview, TablePreview } from '../FilePreview'
+import { FULL_THREAD_FILE_BYTES, sourcePages, documentKind, sourceFragments, isTableFile, markdownPreview, tablePreview, TablePreview } from '../FilePreview'
 import { DocumentMedia } from './DocumentMedia'
 import { TreeEntry, VisibleEntry, FileTreeQuery, FileSearchQuery, readablePath, directoryChildren, visibleFileTree, listDirectoryInput } from '../FileTree'
 import { common } from '@kit.AbilityKit'
 import { SearchField } from './SearchField'
 import { displayBlocks, documentTarget, mediaKind, inlineParts, RichPart, isMarkdownPreviewFile, markdownBlocks, markdownLink, MarkdownBlock, MarkdownSpan } from '../Markdown'
-import { studioRead } from '../Studio'
+import { studioRead, fullThreadText } from '../Studio'
 import { Project, Session } from '../Wire'
 
 class VisibleTreeData implements IDataSource {
@@ -31,7 +31,7 @@ class VisibleTreeData implements IDataSource {
 interface ProjectEntries { entries: TreeEntry[]; truncated: boolean }
 interface WorkspacePath { cwd: string; directoryPath?: string; relativePath?: string }
 interface ProjectFile { relativePath: string; contents: string; byteLength: number; truncated: boolean; table?: TablePreview; sourceReady?: boolean }
-interface FileVisit { file: ProjectFile; preview: boolean; offset: number; line: number; chapter:number; wrap:boolean }
+interface FileVisit { sourcePage:number; file: ProjectFile; preview: boolean; offset: number; line: number; chapter:number; wrap:boolean }
 interface SourceEntry { projectId: string; title: string; host: string; url: string }
 interface PullRequest extends SourceEntry { number: number; repository: string; state: string }
 interface Issue extends SourceEntry { key: string; displayKey: string; scope: string; tracker: string }
@@ -53,6 +53,7 @@ export struct Workspace {
   @Prop aggregateSources: boolean = false
   @State allSources:boolean = false
   @State reviewProjectId:string = ''
+  @Prop sourceThread: string = ''
   @Prop session: Session
   @Prop initialPath: string = ''
   backHandler: (callback: () => void) => void = () => {}
@@ -102,7 +103,19 @@ export struct Workspace {
   @State error: string = ''
   @State partial: boolean = false
   @State sourceNotice: string = ''
+  @State sourcePage: number = 0
+  @State pageStarts: number[] = [0]
   private revision: number = 0
+
+  setSource(contents:string):void {
+    this.pageStarts=sourcePages(contents)
+    this.sourcePage=0
+  }
+
+  sourceWindow(contents:string):string {
+    return contents.slice(this.pageStarts[this.sourcePage],this.pageStarts[this.sourcePage+1] ?? contents.length)
+  }
+
   private fileStartedFromLink: boolean = false
 
   aboutToAppear(): void {
@@ -296,6 +309,7 @@ export struct Workspace {
         if (ticket !== this.revision || file !== this.file) return
         if (result.relativePath !== file.relativePath || typeof result.contents !== 'string') throw new Error('文件不匹配')
         result.sourceReady=true
+        this.setSource(result.contents)
         this.file=result
       } catch (_) {
         if (ticket===this.revision) this.error='无法读取源码，请检查文件是否为文本或重试'
@@ -321,6 +335,14 @@ export struct Workspace {
         result = {relativePath:path,contents:'',byteLength:0,truncated:false}
       } else {
         result = await studioRead(this.session,'projects.readFile',payload) as ProjectFile
+        if (this.sourceThread && result.relativePath===path && result.truncated && result.byteLength>0 &&
+            result.byteLength<=FULL_THREAD_FILE_BYTES && generation===this.revision) {
+          try {
+            const complete=await fullThreadText(this.session,this.sourceThread,payload.cwd || '',path)
+            result.contents=complete
+            result.truncated=false
+          } catch (_) { /* Preserve the server preview on failure. */ }
+        }
         result.sourceReady=true
       }
       if (generation !== this.revision) return
@@ -328,7 +350,7 @@ export struct Workspace {
       this.failedFile = ''
       if (this.file) {
         const offset = this.directoryScroll.currentOffset()?.yOffset || 0
-        this.visits.push({file:this.file,preview:this.previewFile,offset:offset,line:this.focusLine,chapter:this.chapter,wrap:this.wrapSource})
+        this.visits.push({sourcePage:this.sourcePage,file:this.file,preview:this.previewFile,offset:offset,line:this.focusLine,chapter:this.chapter,wrap:this.wrapSource})
         if (this.visits.length > 12) this.visits.shift()
       }
       this.chapter=0
@@ -342,6 +364,7 @@ export struct Workspace {
       if (isTableFile(path)) result.table = tablePreview(path,result.contents)
       this.previewFile = !!mediaKind(path) || !!documentKind(path) || (line === 0 && isTableFile(path))
       this.applyLineOffset = this.focusLine > 0
+      this.setSource(result.contents)
       this.file = result
       this.scrollDocument(0)
     } catch (e) {
@@ -457,6 +480,8 @@ export struct Workspace {
       this.error = ''
       this.busy = false
       this.failedFile = ''
+      this.setSource(previous.file.contents)
+      this.sourcePage = previous.sourcePage
       this.file = previous.file
       this.previewFile = previous.preview
       this.focusLine = previous.line
@@ -634,7 +659,7 @@ export struct Workspace {
     } else {
       if (this.focusLine>0) { Text('行号超出预览范围').fontColor(amber) }
       if (wrap && this.file) {
-        Text(this.file.contents.slice(0,160000)).width('100%').fontFamily('monospace').fontSize(13)
+        Text(contents.slice(0,160000)).width('100%').fontFamily('monospace').fontSize(13)
           .fontColor(ink).copyOption(CopyOptions.LocalDevice)
       } else {
         Text(contents.slice(0,160000)).fontFamily('monospace').fontSize(13)
@@ -757,11 +782,11 @@ export struct Workspace {
                 Button(this.wrapSource ? '关闭自动换行' : '自动换行').id('file-wrap')
                   .height(44).fontSize(13).fontColor(accent).backgroundColor(Color.Transparent)
                   .onClick(() => { this.wrapSource = !this.wrapSource })
-                Button(this.file.truncated || this.file.contents.length > 160000 ? '复制已加载部分' : '复制全文')
+                Button(this.file.truncated ? '复制已加载部分' : '复制全文')
                   .id('file-copy-source').height(44).fontSize(13).fontColor(accent).backgroundColor(Color.Transparent)
                   .enabled(this.file.contents.length > 0)
                   .onClick(() => {
-                    const text = this.file?.contents.slice(0,160000)
+                    const text = this.file?.contents
                     if (!text) return
                     const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN,text)
                     pasteboard.getSystemPasteboard().setData(data)
@@ -769,14 +794,22 @@ export struct Workspace {
                       .catch(() => { this.getUIContext().getPromptAction().showToast({message:'复制失败'}) })
                   })
               }.width('100%')
+              if (this.pageStarts.length > 1) {
+                Row({space:10}) {
+                  Button('上一页').enabled(this.sourcePage>0).onClick(() => { this.sourcePage--; this.scrollDocument(0) })
+                  Text(String(this.sourcePage+1)+' / '+this.pageStarts.length).fontColor(ink)
+                  Button('下一页').enabled(this.sourcePage+1<this.pageStarts.length)
+                    .onClick(() => { this.sourcePage++; this.scrollDocument(0) })
+                }
+              }
               if (this.wrapSource) {
-                this.sourceBody(this.file.contents,true)
+                this.sourceBody(this.sourceWindow(this.file.contents),true)
               } else {
                 Scroll() {
-                  this.sourceBody(this.file.contents,false)
+                  this.sourceBody(this.sourceWindow(this.file.contents),false)
                 }.scrollable(ScrollDirection.Horizontal).width('100%').align(Alignment.Start)
               }
-              if (this.file.contents.length > 160000) Text('本页内容已截断').fontColor(amber)
+              if (this.pageStarts.length > 1) Text('可在源码顶部切换页码').fontColor(amber)
             }
           } else {
             if (this.mode === 'pr') {

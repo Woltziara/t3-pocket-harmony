@@ -1,3 +1,4 @@
+import { FULL_THREAD_FILE_BYTES, validFullTextLength } from './FilePreview'
 import { readablePath } from './FileTree'
 import { readFailure, readFailureText } from './Wire'
 import { http, webSocket } from '@kit.NetworkKit'
@@ -315,7 +316,7 @@ export async function studioRead(s: Session,method: string,payload: Object): Pro
 }
 interface AttachmentResource { _tag: string; attachmentId: string; fileName: string; mimeType: string }
 interface WorkspaceAsset { _tag: string; cwd: string; path: string }
-interface ThreadAsset { _tag: string; threadId: string; path: string }
+interface ThreadAsset { _tag: string; threadId: string; path: string; disposition?:string }
 interface AssetRequest { resource: AttachmentResource | WorkspaceAsset | ThreadAsset }
 
 export async function workspaceAsset(s: Session, root: string, path: string, threadId: string = ''): Promise<string> {
@@ -368,6 +369,23 @@ function validatedAsset(s:Session,link:AssetLink):string {
   return s.origin + link.relativeUrl
 }
 interface AssetLink { relativeUrl: string }
+export async function fullThreadText(s:Session,threadId:string,root:string,path:string):Promise<string> {
+  if (!threadId || !root || !readablePath(path)) throw new Error('文件不属于当前会话')
+  const resource:ThreadAsset={_tag:'media-file',threadId:threadId,path:root.replace(/\/+$/,'')+'/'+path,disposition:'attachment'}
+  const request:AssetRequest={resource:resource}
+  const url=await resolveAsset(s,request)
+  const connection=http.createHttp()
+  try {
+    const response=await connection.request(url,{method:http.RequestMethod.GET,maxRedirects:0,usingCache:false,
+      connectTimeout:8000,readTimeout:40000,maxLimit:FULL_THREAD_FILE_BYTES,expectDataType:http.HttpDataType.ARRAY_BUFFER})
+    const headers=response.header as Record<string,string>
+    const length=String(headers['content-length'] ?? headers['Content-Length'] ?? '')
+    if (response.responseCode!==200 || !(response.result instanceof ArrayBuffer) ||
+        !validFullTextLength(length,response.result.byteLength)) throw new Error('无法确认文件大小')
+    return util.TextDecoder.create('utf-8',{fatal:true}).decodeToString(new Uint8Array(response.result))
+  } finally { connection.destroy() }
+}
+
 export async function downloadWorkspaceFile(s:Session,root:string,path:string,threadId:string=''):Promise<ArrayBuffer> {
   const url = await workspaceAsset(s,root,path,threadId)
   const conn = http.createHttp()

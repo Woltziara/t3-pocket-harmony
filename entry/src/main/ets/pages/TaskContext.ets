@@ -2,7 +2,7 @@ import { Session, Model, ProviderCatalog, ModelControl, OptionChoice, optionLabe
 import { sessionPermissions, studioRead, taskWrite } from '../Studio'
 import { TaskDraft, TaskFolder, TaskRef, TaskRefs, needsCheckout, checkoutTarget, taskRepositories, selectedPaths } from './TaskDraft'
 
-interface TaskQuery { cwd:string; query?:string; cursor?:number; refKind?:string; refresh?:boolean }
+interface TaskQuery { cwd:string; limit:number; query?:string; cursor?:number; refKind?:string; refresh?:boolean }
 interface TaskSwitch { cwd:string; refName:string }
 interface TaskSwitched { refName:string | null }
 interface TaskProject { projectId:string }
@@ -39,7 +39,7 @@ export struct TaskContext {
     this.loading = true
     this.error = ''
     if (!more) { this.branches = []; this.cursor = -1 }
-    const input: TaskQuery = {cwd:this.cwd}
+    const input: TaskQuery = {cwd:this.cwd,limit:100}
     if (this.search.trim()) input.query = this.search.trim().slice(0,4096)
     if (more) input.cursor = this.cursor
     else input.refresh = true
@@ -68,7 +68,7 @@ export struct TaskContext {
         const ticket=this.generation
         if (!(await sessionPermissions(this.session)).includes('source-control:write')) throw new Error('当前连接缺少源码写入权限')
         const localName = row.isRemote ? row.name.substring(row.name.indexOf('/')+1) : row.name
-        const query: TaskQuery = {cwd:this.cwd,refKind:'local',query:localName,refresh:true}
+        const query: TaskQuery = {cwd:this.cwd,limit:100,refKind:'local',query:localName,refresh:true}
         let reused = false
         while (true) {
           const page = await studioRead(this.session,'vcs.listRefs',query) as TaskRefs

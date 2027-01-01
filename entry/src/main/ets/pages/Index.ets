@@ -115,6 +115,7 @@ struct Index {
   @State wide: boolean = false
   @State projects: Project[] = []
   @State threads: Thread[] = []
+  @State recentSearches: string[] = []
   @State @Watch('queryHistory') search: string = ''
   @State historyHits: MessageMatch[] = []
   @State oldMatches: Thread[] = []
@@ -450,6 +451,8 @@ struct Index {
       const preference = supportedLocale(String(this.prefs.getSync('uiLanguage','system')))
       const systemLocale = supportedLocale(i18n.System.getSystemLanguage())
       this.uiLocale = preference === 'system' ? (systemLocale === 'system' ? 'en' : systemLocale) : preference
+      const recent = this.prefs.getSync('threadSearchHistory', [])
+      if (Array.isArray(recent)) this.recentSearches = (recent as string[]).filter((q:string) => typeof q === 'string' && !!q.trim()).slice(0,10)
       this.sidebarWidth = Number(this.prefs.getSync('sidebarWidth', 0))
       this.appearance = Number(this.prefs.getSync('appearance', 0))
       this.sendOnEnter = Boolean(this.prefs.getSync('sendOnEnter', false))
@@ -472,6 +475,8 @@ struct Index {
     const prefs = this.prefs
     if (!prefs) { this.feedback = '手机暂时无法保存设置'; return }
     try {
+      if (this.recentSearches.length) prefs.putSync('threadSearchHistory', this.recentSearches)
+      else prefs.deleteSync('threadSearchHistory')
       prefs.putSync('sidebarWidth', this.sidebarWidth)
       prefs.putSync('appearance', this.appearance)
       prefs.putSync('sendOnEnter', this.sendOnEnter)
@@ -939,8 +944,37 @@ struct Index {
   snippet(t: Thread): string {
     return this.historyHits.find((hit: MessageMatch) => hit.threadId === t.id)?.snippet || t.latestVisibleMessage?.text || ''
   }
+  rememberSearch(query: string): void {
+    const text = query.trim()
+    if (!text) return
+    this.recentSearches = [text].concat(this.recentSearches.filter((item: string) => item !== text)).slice(0,10)
+    this.saveSettings()
+  }
+  clearSearches(): void {
+    this.recentSearches = []
+    this.saveSettings()
+  }
+  @Builder
+  historyRows() {
+    Column() {
+      Row() {
+        Text('最近搜索').fontColor(grey).layoutWeight(1)
+        Button('清空').fontColor(accent).backgroundColor(Color.Transparent).id('clear-recent-searches')
+          .onClick(() => this.clearSearches())
+      }.width('100%')
+      List() {
+        ForEach(this.recentSearches, (term:string) => {
+          ListItem() {
+            Text(term).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%').height(46)
+              .fontColor(ink).onClick(() => { this.search = term })
+          }
+        }, (term:string) => term)
+      }.layoutWeight(1).width('100%')
+    }.width('100%').height('100%').padding({left:16,right:16}).alignItems(HorizontalAlign.Start)
+  }
   chooseRow(t: Thread): void {
     if (this.selectedIds.length) { this.toggleRow(t.id); return }
+    this.rememberSearch(this.search)
     const hit = this.historyHits.find((r: MessageMatch) => r.threadId === t.id)
     const plain = visible({projects:this.projects,threads:[t]},'',this.search)
     this.searchDestination = !plain.length && hit?.messageId ? hit.messageId : ''
@@ -1598,7 +1632,7 @@ struct Index {
       this.queueExpanded = true
       return
     }
-    if (row.text === undefined) return
+    if (row.guest || row.text === undefined) return
     this.queueExpanded = true
     this.editQueuedId = row.id
     this.editQueuedOriginal = row.text
@@ -1620,7 +1654,7 @@ struct Index {
       this.feedback = '请先保存或放弃草稿，再开始或取消该运行'
       return
     }
-    if (type === 'queued-run.edit' && (row.id !== this.editQueuedId || !this.editQueuedText.trim())) return
+    if (type === 'queued-run.edit' && (row.guest || row.id !== this.editQueuedId || !this.editQueuedText.trim())) return
     if (type === 'queued-run.edit' && /^\/(?:side|btw)(?=\s|$)/i.test(this.editQueuedText.trim())) {
       this.feedback = '排队消息不能改为侧聊，请在输入框发起侧聊'
       return
@@ -1667,7 +1701,7 @@ struct Index {
         const data = await fetchFeed(session,command.threadId,false)
         const queued = data.queued.find((row: QueuedRun) => row.id === command.runId)
         if (!queued || (command.type === 'queued-run.edit' &&
-          (queued.text !== this.editQueuedOriginal || this.editQueuedId !== queued.id ||
+          (queued.guest || queued.text !== this.editQueuedOriginal || this.editQueuedId !== queued.id ||
             (this.queuePriorModel && JSON.stringify(queued.modelSelection ?? null)!==this.queuePriorModel) ||
             command.text !== this.editQueuedText ||
             (command.modelSelection && JSON.stringify(command.modelSelection)!==JSON.stringify(this.queuedModel))))) {
@@ -3247,7 +3281,9 @@ struct Index {
       if (this.selectedIds.length) this.selectionBar()
       if (this.searchNote && this.search) Text(this.searchNote).fontColor(grey).fontSize(12).width('100%').padding(6)
       Stack({alignContent:Alignment.BottomEnd}) {
-        if (this.rows().length) {
+        if (this.searchingThreads && !this.search.trim() && this.recentSearches.length) {
+          this.historyRows()
+        } else if (this.rows().length) {
           List() {
             ForEach(this.sidebarBlocks(), (group: SidebarBlock) => {
               if (group.first && group.section !== 'active') {
@@ -3924,6 +3960,7 @@ struct Index {
             .fontSize(group[0].kind === 'heading' ? Math.max(16,21 - group[0].level) : 16)
             .padding({left:group[0].kind === 'list' ? 12 * group[0].level : group[0].kind === 'quote' ? 12 : 0})
             .lineHeight(group[0].kind === 'heading' ? 26 : 23)
+            .constraintSize({maxWidth:'100%'}).wordBreak(WordBreak.BREAK_WORD)
             .letterSpacing(0).margin({top:group[0].kind === 'heading' ? 12 : 0,
               bottom:group[0].kind === 'heading' ? 6 : 3}).copyOption(CopyOptions.LocalDevice)
         }
@@ -4293,7 +4330,7 @@ struct Index {
       ForEach(displayBlocks(m.text), (group: MarkdownBlock[]) => {
         this.markdownBlock(group)
       }, (group: MarkdownBlock[]) => JSON.stringify(group))
-    }.width('100%').alignItems(HorizontalAlign.Start)
+    }.constraintSize({maxWidth:'100%'}).alignItems(HorizontalAlign.Start)
       .onAreaChange((old: Area, current: Area) => {
         if (m.type === 'user_message') this.measureUserMessage(m.key,Number(current.height))
       })
@@ -4307,7 +4344,7 @@ struct Index {
       } else {
         Scroll() {
           this.formattedMessage(m)
-        }.width('100%').align(Alignment.TopStart).scrollBar(BarState.Off).enableScrollInteraction(false)
+        }.constraintSize({maxWidth:'100%'}).align(Alignment.TopStart).scrollBar(BarState.Off).enableScrollInteraction(false)
           .constraintSize({maxHeight:this.measuredMessages.includes(m.key) && !this.longMessages.includes(m.key) ? '100%' : USER_FOLD_HEIGHT})
           .onClick(() => {
             if (this.longMessages.includes(m.key) && this.expandedMessage !== m.key) {
@@ -4324,7 +4361,7 @@ struct Index {
             this.newest = false
           })
       }
-    }.alignItems(HorizontalAlign.Start).width('100%')
+    }.alignItems(HorizontalAlign.Start).constraintSize({maxWidth:'100%'})
   }
 
   selectQuote(m: TimelineEntry,start: number,end: number): void {
@@ -4399,6 +4436,28 @@ struct Index {
   }
 
   @Builder
+  messageRow(m: TimelineEntry) {
+    if (m.type === 'user_message') {
+      Column({space:3.5}) {
+        this.bubble(m)
+        if (!m.streaming && (messageTime(m) || m.text.trim())) {
+          Row({space:3.5}) {
+            if (messageTime(m)) {
+              Text(messageTime(m)).fontSize(12).fontColor(grey).fontFamily('monospace')
+            }
+            if (m.text.trim()) {
+              Button('⧉').height(28).width(28).fontSize(13).id('user-copy-message').fontColor(grey).backgroundColor(Color.Transparent)
+                .accessibilityText('复制消息').padding(0).onClick(() => this.copyCode(m.text,'已复制消息'))
+            }
+          }.padding({right:1.75}).id('user-message-footer')
+        }
+      }.alignItems(HorizontalAlign.End).width('100%')
+    } else {
+      this.bubble(m)
+    }
+  }
+
+  @Builder
   bubble(m: TimelineEntry) {
     Column({ space: 5 }) {
       if (m.type !== 'subagent' && m.type !== 'assistant_message' && m.type !== 'user_message' &&
@@ -4432,27 +4491,22 @@ struct Index {
       } else if (m.text || m.attachments?.length) {
         Text(m.text || '〔附件〕').fontSize(16).lineHeight(25).fontColor(ink).copyOption(CopyOptions.LocalDevice)
       }
-      if ((m.type === 'assistant_message' || m.type === 'user_message') && m.text.trim() && !m.streaming) {
+      if (m.type === 'assistant_message' && m.text.trim() && !m.streaming) {
         Row({space:4}) {
-          if (m.type === 'user_message' && messageTime(m)) {
-            Text(messageTime(m)).fontSize(12).fontColor(grey).fontFamily('monospace')
-          }
           Button('⧉').height(36).width(36).fontSize(16).fontColor(grey).backgroundColor(Color.Transparent)
             .accessibilityText('复制消息').padding(0).onClick(() => this.copyCode(m.text,'已复制消息'))
-          if (m.type === 'assistant_message') {
-            Button('↥').height(36).width(36).padding(0).fontSize(18).backgroundColor(Color.Transparent)
-              .fontColor(grey).accessibilityText('分享回复').onClick(() => this.shareReply(m.text))
-            if (m.forkable && m.runId && !this.thread()?.lineage?.sideChat) {
-              Button('⑂').height(36).width(36).padding(0).fontSize(17).backgroundColor(Color.Transparent)
-                .fontColor(grey).accessibilityText('从此轮分支').enabled(!this.pending && !this.offline && !this.dictating)
-                .onClick(() => this.createFork(m.runId || ''))
-            }
-            Button(this.reading === m.key ? '停止朗读' : '朗读').height(36).fontSize(12)
-              .backgroundColor(Color.Transparent).fontColor(grey).padding({left:4,right:6})
-              .enabled(!this.dictating).onClick(() => this.readReply(m))
-            if (messageTime(m)) Text(messageTime(m)).fontSize(12).fontColor(grey).fontFamily('monospace')
+          Button('↥').height(36).width(36).padding(0).fontSize(18).backgroundColor(Color.Transparent)
+            .fontColor(grey).accessibilityText('分享回复').onClick(() => this.shareReply(m.text))
+          if (m.forkable && m.runId && !this.thread()?.lineage?.sideChat) {
+            Button('⑂').height(36).width(36).padding(0).fontSize(17).backgroundColor(Color.Transparent)
+              .fontColor(grey).accessibilityText('从此轮分支').enabled(!this.pending && !this.offline && !this.dictating)
+              .onClick(() => this.createFork(m.runId || ''))
           }
-        }.width('100%').justifyContent(m.type === 'user_message' ? FlexAlign.End : FlexAlign.Start)
+          Button(this.reading === m.key ? '停止朗读' : '朗读').height(36).fontSize(12)
+            .backgroundColor(Color.Transparent).fontColor(grey).padding({left:4,right:6})
+            .enabled(!this.dictating).onClick(() => this.readReply(m))
+          if (messageTime(m)) Text(messageTime(m)).fontSize(12).fontColor(grey).fontFamily('monospace')
+        }.alignSelf(ItemAlign.Start)
       }
       if (m.diff) {
         Button(this.diffVisible(m.key) ? '收起差异' : '查看差异').height(38).fontColor(accent).backgroundColor(fill)
@@ -4466,8 +4520,8 @@ struct Index {
           .enabled(!this.pending).onClick(() => this.open(m.targetThreadId || ''))
       }
       this.runtimeCard(m)
-    }.alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: m.type === 'user_message' ? '84%' : '100%' })
-      .padding(m.type === 'user_message' ? {left:12,right:12,top:10,bottom:8} : 0)
+    }.alignItems(HorizontalAlign.Start).constraintSize({maxWidth:m.type === 'user_message' ? '85%' : '100%'})
+      .padding(m.type === 'user_message' ? {left:12.25,right:12.25,top:8.75,bottom:8.75} : 0)
       .borderRadius({topLeft:18,topRight:18,bottomLeft:18,bottomRight:18})
       .backgroundColor(m.type === 'user_message' ? $r('app.color.ui_message') : Color.Transparent)
       .bindContextMenu(this.messageActions(m),ResponseType.LongPress)
@@ -5139,7 +5193,7 @@ struct Index {
                   (row.modelSelection ? ' · ' + modelCaption(row.modelSelection).name : '') +
                   (row.text ? ' · ' + row.text : ''))
                   .fontSize(13).fontColor(ink).maxLines(4).textOverflow({overflow:TextOverflow.Ellipsis})
-                if (row.id === this.editQueuedId) {
+                if (!row.guest && row.id === this.editQueuedId) {
                   Button((this.queuedModel ? modelCaption(this.queuedModel).name : '跟随会话') + ' ⌄')
                     .id('queue-model-'+row.id).height(40).fontSize(14).fontColor(ink).backgroundColor(fill)
                     .accessibilityText('仅本条排队消息的模型').enabled(!this.pending && !this.offline && !!this.queuePriorModel)
@@ -5160,7 +5214,7 @@ struct Index {
                   }
                 }
                 Row({space:4}) {
-                  Button('编辑').id('queue-edit-'+row.id).height(40).fontSize(13).enabled(!this.pending && !this.offline && row.text !== undefined && !this.editQueuedId)
+                  Button('编辑').id('queue-edit-'+row.id).height(40).fontSize(13).enabled(!this.pending && !this.offline && !row.guest && row.text !== undefined && !this.editQueuedId)
                     .onClick(() => this.editQueue(row))
                   Button('开始').height(32).fontSize(12).enabled(!this.pending && !this.offline && this.actionUnconfirmed !== row.id && this.editQueuedId !== row.id)
                     .onClick(() => this.queueControl(row,'queued-run.start','开始此排队运行'))
@@ -5442,7 +5496,7 @@ struct Index {
         List({ space: 20, scroller: this.scroll }) {
           ForEach(this.lines, (m: TimelineEntry) => {
             ListItem() {
-              Row() { this.bubble(m) }.width('100%')
+              Row() { this.messageRow(m) }.width('100%')
                 .justifyContent(m.type === 'user_message' ? FlexAlign.End : FlexAlign.Start)
             }
           }, (m: TimelineEntry) => JSON.stringify(m))
@@ -5633,7 +5687,7 @@ struct Index {
             }.width(this.filePanel()?androidInspectorWidth(this.viewportWidth,this.wide):'100%').height('100%')
           } else if (this.screen === 'workspace' && this.workspaceProject) {
             Column() {
-              Workspace({projects:this.projects,aggregateSources:this.allProjectSources,initialPath:this.linkedDocument,backHandler:(callback: () => void) => { this.workspaceBack = callback },
+              Workspace({sourceThread:this.thread()?.projectId===this.workspaceProject.id ? this.current : '',projects:this.projects,aggregateSources:this.allProjectSources,initialPath:this.linkedDocument,backHandler:(callback: () => void) => { this.workspaceBack = callback },
                 onTab:(mode: string) => this.rememberProjectTab(mode),project:this.workspaceProject,session:this.session,initialMode:this.workspaceMode,
                 pullRequests:this.environment?.capabilities?.pullRequests === true,
                 issues:this.environment?.capabilities?.issues === true,onPair:() => this.beginPairUpdate(),onExit:() => this.closeWorkspace()})

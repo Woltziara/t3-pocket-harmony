@@ -40,6 +40,7 @@ export struct Usage {
   @State summary?:UsageSummary = undefined
   @State filterProvider:string = ''
   @State filterModel:string = ''
+  @State wideUsage: boolean = false
   @State periods:PeriodTotal[] = []
   @State peak:number = 0
   @State nativeAccounts: LimitAccount[] = []
@@ -205,6 +206,36 @@ export struct Usage {
   }
 
   @Builder
+  chartContent() {
+    if (this.periods.length) {
+      Scroll() {
+        Row({space:6}) {
+          ForEach(this.periods,(d:PeriodTotal) => {
+            Column({space:4}) {
+              Text(this.view === 'cost' ? (d.partial ? '未定价' : '$'+d.cost.toFixed(2)) : d.tokens.toLocaleString())
+                .fontSize(12).fontColor(ink)
+              Column().height(Math.max(1,(this.view === 'cost' ? d.cost : d.tokens)*(this.wideUsage ? 190 : 90)/(this.peak || 1)))
+                .width(24).borderRadius(4).backgroundColor(accent)
+              Text(d.key.length > 10 ? new Date(d.key).getHours()+'时' : d.key.slice(5)).fontSize(11).fontColor(grey)
+            }.constraintSize({minWidth:44})
+          },(d:PeriodTotal) => JSON.stringify(d))
+        }.alignItems(VerticalAlign.Bottom)
+      }.width('100%').height(this.wideUsage ? 260 : 156).scrollable(ScrollDirection.Horizontal).id('usage-chart')
+    }
+  }
+
+  @Builder
+  totals() {
+    Column({space:6}) {
+      if (this.rows.length) {
+        Text(this.rows.reduce((sum: number, row: UsageRow) => sum + row.tokens, 0).toLocaleString() + ' tokens')
+          .fontSize(26).fontColor(ink).fontWeight(FontWeight.Medium)
+        Text('模型用量 · 费用估算（美元）').fontSize(13).fontColor(grey)
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
   breakdown() {
     Row({space:6}) {
       Button(this.filterProvider || '所有提供方').height(40).layoutWeight(1).backgroundColor(fill).fontColor(ink)
@@ -213,20 +244,14 @@ export struct Usage {
         .bindMenu(this.modelMenu())
     }.width('100%')
     if (!this.busy && !this.rows.length && !this.status) Text('当前筛选没有用量记录').fontColor(grey)
-    if (this.periods.length) {
-      Scroll() {
-        Row({space:6}) {
-          ForEach(this.periods,(d:PeriodTotal) => {
-            Column({space:4}) {
-              Text(this.view === 'cost' ? (d.partial ? '未定价' : '$'+d.cost.toFixed(2)) : d.tokens.toLocaleString())
-                .fontSize(12).fontColor(ink)
-              Column().height(Math.max(1,(this.view === 'cost' ? d.cost : d.tokens)*84/(this.peak || 1)))
-                .width(24).borderRadius(4).backgroundColor(accent)
-              Text(d.key.length > 10 ? new Date(d.key).getHours()+'时' : d.key.slice(5)).fontSize(11).fontColor(grey)
-            }.constraintSize({minWidth:44})
-          },(d:PeriodTotal) => JSON.stringify(d))
-        }.alignItems(VerticalAlign.Bottom)
-      }.width('100%').scrollable(ScrollDirection.Horizontal).id('usage-chart')
+    if (this.wideUsage) {
+      Row({space:24}) {
+        Column() { this.totals() }.width(288).padding(16).borderRadius(24).backgroundColor(fill)
+        Column() { this.chartContent() }.layoutWeight(1)
+      }.width('100%').alignItems(VerticalAlign.Top)
+    } else {
+      this.chartContent()
+      this.totals()
     }
     ForEach(this.summary?.sources || [],(source:TranscriptSource,index:number) => {
       Text((source.fingerprint?.provider || '来源 '+(index+1))+' · '+source.status+
@@ -518,11 +543,6 @@ export struct Usage {
             if (this.status.includes('diagnostics:read')) {
               Button('更新连接').height(44).fontColor(accent).backgroundColor(fill).onClick(() => this.onPair())
             }
-            if (this.rows.length) {
-              Text(this.rows.reduce((sum: number, row: UsageRow) => sum + row.tokens, 0).toLocaleString() + ' tokens')
-                .fontSize(26).fontColor(ink).fontWeight(FontWeight.Medium)
-              Text('模型用量 · 费用估算（美元）').fontSize(13).fontColor(grey)
-            }
           }.alignItems(HorizontalAlign.Start).width('100%')
         }
         ForEach(this.rows,(row: UsageRow) => {
@@ -539,7 +559,8 @@ export struct Usage {
         }
       }.width('100%').layoutWeight(1)
       }
-    }.width('100%').height('100%').padding(16).alignItems(HorizontalAlign.Start)
+    }.width('100%').constraintSize({maxWidth:1080}).height('100%').padding(16).alignItems(HorizontalAlign.Start)
+      .onAreaChange((old:Area,area:Area) => { this.wideUsage = Number(area.width) >= 600 })
       .backgroundColor($r('app.color.ui_canvas'))
   }
 }

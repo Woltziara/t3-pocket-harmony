@@ -139,7 +139,7 @@ export interface ReviewResult extends ReviewRef {
 interface Guide { stops: ReviewItem[]; headSha: string }
 interface GuideRun { _tag: string; detail?: string }
 export interface BranchResult { refs: ReviewItem[]; nextCursor?: number; isRepo: boolean }
-export interface BranchQuery { cwd: string; cursor?: number; query?: string }
+export interface BranchQuery { cwd: string; limit:number; refKind:string; cursor?: number; query?: string }
 export interface PreviewQuery { cwd: string; sourceKind: string; ignoreWhitespace: boolean }
 export interface PatchFile { path: string; patch: string; withheld?: boolean }
 
@@ -235,7 +235,7 @@ export interface SourceQuery {
 
 export function listRequest(pr:boolean,projectId:string,state:string,query:string,labels:string[],
   actor:string,cursors?:Record<string,string>): SourceQuery {
-  const result:SourceQuery = {state,limit:35}
+  const result:SourceQuery = {state,limit:pr ? 30 : 50}
   if (projectId) result.projectId = projectId
   if (query.trim()) result.query = query.trim().slice(0,200)
   if (cursors) result.cursors = cursors

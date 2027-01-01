@@ -71,13 +71,13 @@ test('author and assignee selection write back distinct filter shapes and keep c
   const labels = ['one','two']
   const cursors = {forge:'next'}
   assert.deepEqual(listRequest(true,'p','open','  fix  ',labels,'dev',cursors),{
-    projectId:'p',state:'open',limit:35,query:'fix',cursors,
+    projectId:'p',state:'open',limit:30,query:'fix',cursors,
     filters:{labels:[['one'],['two']],author:'dev'}
   })
   assert.deepEqual(listRequest(false,'p','closed','',labels,'dev'),{
-    projectId:'p',state:'closed',limit:35,labels,assignee:'dev'
+    projectId:'p',state:'closed',limit:50,labels,assignee:'dev'
   })
-  assert.deepEqual(listRequest(true,'p','all','',[],''),{projectId:'p',state:'all',limit:35})
+  assert.deepEqual(listRequest(true,'p','all','',[],''),{projectId:'p',state:'all',limit:30})
   assert.deepEqual(toggleFilter(['one'],'two',false,1),['two'])
   assert.deepEqual(toggleFilter(labels,'one',true,2),['two'])
   assert.deepEqual(toggleFilter(labels,'three',true,2),labels)

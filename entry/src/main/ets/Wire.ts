@@ -50,7 +50,8 @@ interface ProviderModel {
 
 export function modelControls(providers: ProviderCatalog[], model?: Model): ModelControl[] {
   const provider = providers.find(p => p.instanceId === model?.instanceId)
-  const entry = provider?.models?.find(m => m.slug === model?.model || m.aliases?.includes(model?.model || ''))
+  const entry = provider?.models?.find(m => m.slug === model?.model) ??
+    provider?.models?.find(m => m.aliases?.includes(model?.model || ''))
   return entry?.capabilities?.optionDescriptors ?? []
 }
 
@@ -332,8 +333,13 @@ interface WorkItem extends Message {
 }
 interface DeferredWork { itemCount: number }
 interface Row { item: WorkItem; sourceThreadId?: string; sourceItemId?: string; visibility?: string }
-interface ProjectedMessage { id: string; threadId?: string; role: string; text?: string }
-interface ProjectedRun { activeAttemptId?: string; modelSelection?: Model; providerThreadId?: string; id: string; threadId: string; userMessageId: string; status: string; queuePosition?: number; queueHeld?: boolean; startedAt?: string; completedAt?: string }
+interface ProjectedGuest { text: string }
+interface ProjectedMessageContext { guest?: ProjectedGuest }
+interface ProjectedMessage {
+  id: string; threadId?: string; role: string; text?: string; context?: ProjectedMessageContext
+  delegatedCompletion?: Object; notification?: Object
+}
+interface ProjectedRun { activeAttemptId?: string; modelSelection?: Model; providerThreadId?: string; id: string; threadId: string; userMessageId: string; status: string; ordinal?: number; queuePosition?: number; queueHeld?: boolean; startedAt?: string; completedAt?: string }
 interface SessionCapabilities { supportsProviderSwitchingViaHandoff?: boolean; supportsRuntimeModeSwitchInSession?: boolean }
 interface TurnCapabilities {
   supportsActiveSteering?: boolean; supportsInterrupt?: boolean; supportsSteeringByInterruptRestart?: boolean
@@ -513,7 +519,7 @@ export function updateTimelineText(row: TimelineEntry,text: string,streaming: bo
     requestId:row.requestId,questions:row.questions,options:row.options,targetThreadId:row.targetThreadId,diff:row.diff,
     secretFields:row.secretFields,secretDelivery:row.secretDelivery}
 }
-export interface QueuedRun { modelSelection?: Model; id: string; position: number; text?: string; held: boolean }
+export interface QueuedRun { guest?: boolean; modelSelection?: Model; id: string; position: number; text?: string; held: boolean }
 export function queuedRuns(history: History, threadId: string): QueuedRun[] {
   const projection = history.projection
   if (projection?.thread?.id !== threadId) return []
@@ -521,15 +527,27 @@ export function queuedRuns(history: History, threadId: string): QueuedRun[] {
   projection.messages?.forEach((message: ProjectedMessage) => {
     if (message.threadId === threadId && message.role === 'user') messages.set(message.id,message)
   })
-  return (projection.runs ?? []).filter((run: ProjectedRun) => run.threadId === threadId && run.status === 'queued')
-    .map((run: ProjectedRun): QueuedRun => {
-      const queued: QueuedRun = {
-        id:run.id, position:run.queuePosition ?? Number.MAX_SAFE_INTEGER, held:run.queueHeld === true,
-        text:messages.get(run.userMessageId)?.text
-      }
-      if (run.modelSelection) queued.modelSelection = run.modelSelection
-      return queued
-    }).sort((left: QueuedRun,right: QueuedRun) => left.position - right.position)
+  const runs = (projection.runs ?? []).filter((run: ProjectedRun) => {
+    const message = messages.get(run.userMessageId)
+    return run.threadId === threadId && run.status === 'queued' &&
+      message?.delegatedCompletion === undefined && message?.notification === undefined
+  })
+  runs.sort((left: ProjectedRun, right: ProjectedRun) => {
+    const a = left.ordinal ?? Number.MAX_SAFE_INTEGER
+    const b = right.ordinal ?? Number.MAX_SAFE_INTEGER
+    return (left.queuePosition ?? a) - (right.queuePosition ?? b) || a - b
+  })
+  return runs.map((run: ProjectedRun): QueuedRun => {
+    const message = messages.get(run.userMessageId)
+    const guest = message?.context?.guest
+    const queued: QueuedRun = {
+      id:run.id, position:run.queuePosition ?? run.ordinal ?? Number.MAX_SAFE_INTEGER, held:run.queueHeld === true,
+      text:guest?.text ?? message?.text
+    }
+    if (guest !== undefined) queued.guest = true
+    if (run.modelSelection) queued.modelSelection = run.modelSelection
+    return queued
+  })
 }
 export function localUserMessages(history: History, threadId: string, lines: TimelineEntry[]): string[] {
   const ids = new Set(lines.filter((row: TimelineEntry) => row.ownMessage && row.type === 'user_message')
@@ -965,15 +983,18 @@ export function rank(t: Thread): number {
   if (['approval','input','action','request','waiting'].includes(state)) return 0
   return state === 'working' || state === 'preparing' ? 1 : 2
 }
+function foldSearch(value: string): string {
+  return value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+}
 export function visible(shell: Shell, project: string, search: string, matches: MessageMatch[] = []): Thread[] {
   const names = new Map<string,string>()
   shell.projects.forEach((p: Project) => { if (!p.archivedAt) names.set(p.id,p.title) })
-  const word = search.trim().toLowerCase()
+  const word = foldSearch(search.trim())
   const hits = new Set<string>(matches.map((item: MessageMatch) => item.threadId))
   return shell.threads.filter((t: Thread) => !t.deletedAt && !t.archivedAt && names.has(t.projectId) &&
     !t.lineage?.sideChat && t.lineage?.relationshipToParent !== 'subagent' && !t.lineage?.workflowStep &&
     (!project || project === t.projectId) &&
-    (hits.has(t.id) || [t.title, t.group?.name || '', names.get(t.projectId) || '', t.latestVisibleMessage?.text || ''].join(' ').toLowerCase().includes(word))
+    (hits.has(t.id) || foldSearch([t.title, t.id, t.branch || '', t.group?.name || '', names.get(t.projectId) || '', t.latestVisibleMessage?.text || ''].join(' ')).includes(word))
   ).sort((a: Thread,b: Thread) => rank(a)-rank(b) || Number(!!b.pinnedAt) - Number(!!a.pinnedAt) ||
     ((a.pinnedAt && b.pinnedAt) ? (a.pinOrderKey || '').localeCompare(b.pinOrderKey || '') : 0) ||
     b.updatedAt.localeCompare(a.updatedAt))

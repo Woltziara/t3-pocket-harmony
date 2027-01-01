@@ -124,3 +124,23 @@ export function sourceFragments(contents:string, line:number):string[] {
   if (line > lines.length) return [text]
   return [lines.slice(0,line-1).join('\n'),lines[line-1],lines.slice(line).join('\n')]
 }
+
+export const FULL_THREAD_FILE_BYTES = 8 * 1024 * 1024
+
+export function validFullTextLength(header:string, actual:number):boolean {
+  return /^[0-9]+$/.test(header) && Number(header) === actual && actual <= FULL_THREAD_FILE_BYTES
+}
+
+// Keep the text node bounded without hiding the rest of the loaded document.
+export function sourcePages(contents:string):number[] {
+  const offsets:number[]=[0]
+  let pos=0
+  while(pos+160000<contents.length) {
+    const end=pos+160000
+    const last=contents.lastIndexOf('\n',end-1)
+    const high=contents.charCodeAt(end-1)
+    pos=last>=pos+80000 ? last+1 : high>=0xd800 && high<=0xdbff ? end-1 : end
+    offsets.push(pos)
+  }
+  return offsets
+}

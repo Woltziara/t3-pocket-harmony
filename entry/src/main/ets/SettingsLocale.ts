@@ -1,6 +1,8 @@
 // Short labels from the approved mobile catalog, matched by translation ID, never by user text.
-export const appLocales: string[] = ['zh','en','es','pt-BR','fr','de','ja','ko','pl','ru','sv']
-export const languageLabels: string[] = ['简体中文','English','Español','Português (Brasil)','Français','Deutsch','日本語','한국어','Polski','Русский','Svenska']
+// Translation columns retain the original catalog order independently of the picker.
+const catalogLocales: string[] = ['zh','en','es','pt-BR','fr','de','ja','ko','pl','ru','sv']
+export const appLocales: string[] = ['en','es','zh','pt-BR','fr','de','ja','ko','pl','ru','sv']
+export const languageLabels: string[] = ['English','Español','中文（简体）','Português (Brasil)','Français','Deutsch','日本語','한국어','Polski','Русский','Svenska']
 
 const labels: Record<string,string[]> = {
   "environments":["环境","Environment","Entorno","Ambiente","Environnement","Umgebung","環境","환경","Środowisko","Окружение","Miljö"],
@@ -136,12 +138,18 @@ const labels: Record<string,string[]> = {
 
 export function supportedLocale(code: string): string {
   if (!code || code === 'default' || code === 'system') return 'system'
-  const lang = code.trim().toLowerCase().replace('_','-').split('-')[0]
-  return appLocales.find((locale: string) => locale.split('-')[0] === lang) || 'en'
+  const tag = code.trim().toLowerCase().replace(/_/g, '-')
+  const base = tag.split(/-[0-9a-z](?=-|$)/)[0]
+  const exact = appLocales.find((locale: string) => locale.toLowerCase() === base)
+  if (exact) return exact
+  // The available Chinese catalog only covers Simplified Chinese.
+  if (/^zh-(hant|tw|hk|mo)\b/.test(tag)) return 'en'
+  const language = tag.split('-')[0]
+  return appLocales.includes(language) ? language : 'en'
 }
 
 export function languageLabel(code: string, key: string, fallback: string): string {
-  const index = appLocales.indexOf(code)
+  const index = catalogLocales.indexOf(code)
   if (index < 0) return fallback
   const row = labels[key]
   return row && Array.isArray(row) && row[index] ? row[index] : fallback

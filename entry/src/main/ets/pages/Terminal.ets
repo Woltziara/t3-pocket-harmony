@@ -1,6 +1,13 @@
+import { preferences } from '@kit.ArkData'
 import { webview } from '@kit.ArkWeb'
 import { Session, Thread } from '../Wire'
 import { subscribe, sessionPermissions, terminalWrite, taskWrite } from '../Studio'
+
+interface TerminalShortcut { label:string; data:string }
+const DEFAULT_TERMINAL_FONT_SIZE = 10.5
+const TERMINAL_FONT_SIZE_STEP = 0.5
+const MIN_TERMINAL_FONT_SIZE = 6
+const MAX_TERMINAL_FONT_SIZE = 14
 
 interface TerminalTarget {
   threadId: string; terminalId: string; cwd: string; worktreePath: string | null
@@ -45,8 +52,54 @@ export struct Terminal {
   private stopMeta?: () => void
   private tabDrafts: Map<string,string> = new Map()
   private revision: number = 0
+  @State font: number = DEFAULT_TERMINAL_FONT_SIZE
+  private shortcuts: TerminalShortcut[] = [
+    {label:'↑',data:'\u001b[A'}, {label:'↓',data:'\u001b[B'}, {label:'←',data:'\u001b[D'},
+    {label:'→',data:'\u001b[C'}, {label:'esc',data:'\u001b'}, {label:'tab',data:'\t'},
+    {label:'~',data:'~'}, {label:'|',data:'|'}, {label:'/',data:'/'}, {label:'-',data:'-'}
+  ]
   private cols: number = 0
   private rows: number = 0
+
+  aboutToAppear(): void {
+    try {
+      const store = preferences.getPreferencesSync(this.getUIContext().getHostContext()!,{name:'terminal-ui'})
+      const saved = Number(store.getSync('font',DEFAULT_TERMINAL_FONT_SIZE))
+      if (Number.isFinite(saved)) this.font = Math.max(MIN_TERMINAL_FONT_SIZE,Math.min(MAX_TERMINAL_FONT_SIZE,saved))
+    } catch (_) { this.font = DEFAULT_TERMINAL_FONT_SIZE }
+  }
+
+  applyFont(): void {
+    this.controller.runJavaScript('window.terminalFont(' + this.font + ')').catch(() => {
+      this.status = '终端字号调整失败'
+    })
+  }
+
+  async changeFont(delta:number): Promise<void> {
+    this.font = Math.max(MIN_TERMINAL_FONT_SIZE,Math.min(MAX_TERMINAL_FONT_SIZE,this.font + delta))
+    this.applyFont()
+    try {
+      const store = preferences.getPreferencesSync(this.getUIContext().getHostContext()!,{name:'terminal-ui'})
+      store.putSync('font',this.font)
+      await store.flush()
+    } catch (_) { this.status = '字号仅对本次生效' }
+  }
+
+  sendKey(data:string): void {
+    this.write(data,false)
+  }
+
+  async clearOutput(): Promise<void> {
+    if (!this.operate || !this.pid || this.writing || !this.terminalId) return
+    const version = this.generation
+    this.writing = true
+    try {
+      const key:TerminalKey = {threadId:this.thread.id,terminalId:this.terminalId}
+      await taskWrite(this.session,'terminal.clear',key)
+    } catch (_) {
+      if (version === this.generation) this.status = '清屏失败，请检查连接与权限'
+    } finally { this.writing = false }
+  }
 
   aboutToDisappear(): void {
     this.revision++
@@ -239,6 +292,11 @@ export struct Terminal {
               Button(id).height(40).id('terminal-tab-' + id).enabled(!this.writing && this.terminalId !== id)
                 .onClick(() => this.attach(id))
             },(id:string) => id)
+            Button('A−').enabled(this.ready && this.font > MIN_TERMINAL_FONT_SIZE).accessibilityText('减小终端字号')
+              .onClick(() => this.changeFont(-TERMINAL_FONT_SIZE_STEP))
+            Text(String(this.font)).fontSize(12).fontColor($r('app.color.ui_text'))
+            Button('A+').enabled(this.ready && this.font < MAX_TERMINAL_FONT_SIZE).accessibilityText('增大终端字号')
+              .onClick(() => this.changeFont(TERMINAL_FONT_SIZE_STEP))
             if (this.operate) {
               Button('新建终端').height(40).enabled(!this.writing).onClick(() => this.newTab())
               Button('关闭终端').height(40).enabled(!this.writing && !!this.terminalId).onClick(() => this.confirmEnd())
@@ -259,17 +317,23 @@ export struct Terminal {
           .javaScriptAccess(true).blockNetwork(true).fileAccess(false).domStorageAccess(false)
           .allowWindowOpenMethod(false).width('100%').layoutWeight(1)
           .onAreaChange((old: Area,current: Area) => {
-            this.cols = Math.max(20,Math.floor(Number(current.width) / 8.5))
-            this.rows = Math.max(5,Math.floor(Number(current.height) / 17))
+            this.cols = Math.max(20,Math.floor(Number(current.width) / (this.font * 0.61)))
+            this.rows = Math.max(5,Math.floor(Number(current.height) / (this.font * 1.22)))
           })
-          .onPageEnd(() => { if (!this.ready) { this.ready = true; this.connect() } })
+          .onPageEnd(() => { if (!this.ready) { this.ready = true; this.applyFont(); this.connect() } })
         if (this.operate) {
-        Row({space:6}) {
-          Button('Ctrl+C').fontSize(12).height(32).enabled(!!this.pid && !this.writing).onClick(() => this.write('\u0003',false))
-          Button('Tab').fontSize(12).height(32).enabled(!!this.pid && !this.writing).onClick(() => this.write('\t',false))
-          Button('↑').fontSize(12).height(32).enabled(!!this.pid && !this.writing).onClick(() => this.write('\u001b[A',false))
-          Button('↓').fontSize(12).height(32).enabled(!!this.pid && !this.writing).onClick(() => this.write('\u001b[B',false))
-        }.width('100%')
+          Scroll() {
+            Row({space:6}) {
+              Button('Ctrl+C').fontSize(12).height(36).enabled(!!this.pid && !this.writing)
+                .onClick(() => this.write('\u0003',false))
+              ForEach(this.shortcuts,(key:TerminalShortcut) => {
+                Button(key.label).fontSize(13).height(36).constraintSize({minWidth:40})
+                  .enabled(!!this.pid && !this.writing).onClick(() => this.sendKey(key.data))
+              },(key:TerminalShortcut) => key.label)
+              Button('清屏').fontSize(13).height(36).enabled(!!this.pid && !this.writing)
+                .onClick(() => this.clearOutput())
+            }
+          }.scrollable(ScrollDirection.Horizontal).width('100%')
         Row({space:8}) {
           TextInput({text:this.input,placeholder:'输入终端命令'}).layoutWeight(1).height(44).maxLength(65535)
             .enabled(!!this.pid && !this.writing).onChange((text: string) => { this.input = text })

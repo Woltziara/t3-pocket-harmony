@@ -110,7 +110,7 @@ function page(){
     if(input.relativePath==='missing') throw new Error('fixture missing')
     return {relativePath:input.relativePath,contents:'first\nsecond\nlast',truncated:false}
   }}
-  return {calls,project:{workspaceRoot:'/fixture'},visits:[],revision:0,directoryScroll:{currentOffset:()=>({yOffset:116})},
+  return {calls,setSource:controller('setSource',fixture),project:{workspaceRoot:'/fixture'},visits:[],revision:0,directoryScroll:{currentOffset:()=>({yOffset:116})},
     scrollDocument(y){this.y=y},readFile:controller('readFile',fixture),toggleDocument:controller('toggleDocument',fixture),
     back:controller('back',fixture)}
 }

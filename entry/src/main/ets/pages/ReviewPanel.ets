@@ -759,7 +759,7 @@ export struct ReviewPanel {
         }
         this.status = status
       } else if (page === '分支') {
-        const input: BranchQuery = {cwd:this.cwd}
+        const input: BranchQuery = {cwd:this.cwd,limit:100,refKind:'local'}
         if (query) input.query = query
         if (more && this.cursor >= 0) input.cursor = this.cursor
         const branches = await studioRead(this.session,'vcs.listRefs',input) as BranchResult

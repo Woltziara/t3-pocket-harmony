@@ -262,6 +262,11 @@ patch('usageLimitSources:(config.usageLimitSources || []).filter((s:any)=>!!sour
 if '--device-stream' in sys.argv:
     from device_stream_fixture import with_device_stream
     mock=with_device_stream(mock)
+if '--bubble' in sys.argv:
+    start=mock.index("append(a,",mock.index("append(a,")+1)
+    mock=mock[:start]+"""append(a,'Hi',true)
+append(a,'QA-flow 这是一个用于测试换行的纯文本消息，查看文字是否完全落在气泡内部并且最后几个字都能显示。',true)
+"""+mock[start:]
 (local/'thread-preview-mock.ts').write_text(mock)
 
 # Only rewrite the throwaway QA copy used by the parent simulator harness.

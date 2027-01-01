@@ -34,6 +34,7 @@ function method(name){
 const integrated = index.includes('  quoteRange(')
 const extras = integrated ? ['rememberEdit','recallEdit','discardEdit','fetchSearchResults','quoteRange',
   'selectQuote','toggleRow','chooseRow','snippet'] : []
+if (index.includes('  rememberSearch(')) extras.push('rememberSearch')
 const methods=['rows','thread','open','resetRuntime','editQueue','insert','draftKey','readDraft','saveDraft',...extras].map(method).join('\n')
 const quote=index.match(/MenuItem\(\{content:'引用到草稿'\}[^\n]*\n\s*\.onClick\(\(\) => \{([\s\S]*?)\n        \}\)/)
 assert(quote,'Review citation action')
@@ -120,6 +121,8 @@ for(const query of ['saffron','done','missing']){
       click.search=query
       click.historyHits=h.historyHits
       click.current='B'
+      click.recentSearches=[]
+      click.saveSettings=()=>{}
       click.chooseRow(shell.threads[0])
       assert.deepEqual([click.current,click.searchDestination],['A','m1'])
     }

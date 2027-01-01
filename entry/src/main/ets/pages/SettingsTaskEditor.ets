@@ -193,7 +193,7 @@ export struct SettingsTaskEditor {
     const project = this.projects.find((row: Project) => row.id === this.draft.projectId && !row.archivedAt)
     if (!project?.workspaceRoot) { this.refsStatus = '所选项目没有可用目录'; return }
     const request = ++this.refsVersion
-    const input: GitInput = { cwd:project.workspaceRoot, limit:50 }
+    const input: GitInput = { cwd:project.workspaceRoot, limit:100 }
     if (more && this.nextCursor !== null) input.cursor = this.nextCursor
     if (!more) this.refs = []
     this.nextCursor = null
