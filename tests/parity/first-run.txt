@@ -1,0 +1,71 @@
+Android 18152825ca2c992d550a70f1820138b0bb88add2 Harmony ETS c260b8b26d5f4ec9d7a92e1c5548c5ebca8f3a352b5c4d69e717f732b359a25d
+Registered routes (not verified journeys) 134 { '未验': 127, '部分核对': 4, '排除': 3 }
+{"case":"initial","tz":"Asia/Shanghai","expected":{"sinceDay":"2026-02-08","untilDay":"2026-03-09","resolution":"day","timeZone":"Asia/Shanghai"},"actual":{"sinceDay":"2026-03-03","untilDay":"2026-03-09","resolution":"day","timeZone":"Asia/Shanghai"},"ok":false}
+{"case":1,"tz":"Asia/Shanghai","expected":{"sinceDay":"2026-03-08","untilDay":"2026-03-09","sinceTime":"2026-03-07T16:30:00.000Z","untilTime":"2026-03-08T16:30:00.000Z","resolution":"hour","timeZone":"Asia/Shanghai"},"actual":{"sinceDay":"2026-03-09","untilDay":"2026-03-09","resolution":"day","timeZone":"Asia/Shanghai"},"ok":false}
+{"case":7,"tz":"Asia/Shanghai","expected":{"sinceDay":"2026-03-03","untilDay":"2026-03-09","resolution":"day","timeZone":"Asia/Shanghai"},"actual":{"sinceDay":"2026-03-03","untilDay":"2026-03-09","resolution":"day","timeZone":"Asia/Shanghai"},"ok":true}
+{"case":30,"tz":"Asia/Shanghai","expected":{"sinceDay":"2026-02-08","untilDay":"2026-03-09","resolution":"day","timeZone":"Asia/Shanghai"},"actual":{"sinceDay":"2026-02-08","untilDay":"2026-03-09","resolution":"day","timeZone":"Asia/Shanghai"},"ok":true}
+{"case":90,"tz":"Asia/Shanghai","expected":{"sinceDay":"2025-12-10","untilDay":"2026-03-09","resolution":"day","timeZone":"Asia/Shanghai"},"actual":null,"ok":false}
+{"case":"initial","tz":"America/Los_Angeles","expected":{"sinceDay":"2026-02-08","untilDay":"2026-03-09","resolution":"day","timeZone":"America/Los_Angeles"},"actual":{"sinceDay":"2026-03-03","untilDay":"2026-03-09","resolution":"day","timeZone":"America/Los_Angeles"},"ok":false}
+{"case":1,"tz":"America/Los_Angeles","expected":{"sinceDay":"2026-03-07","untilDay":"2026-03-09","sinceTime":"2026-03-08T07:30:00.000Z","untilTime":"2026-03-09T07:30:00.000Z","resolution":"hour","timeZone":"America/Los_Angeles"},"actual":{"sinceDay":"2026-03-09","untilDay":"2026-03-09","resolution":"day","timeZone":"America/Los_Angeles"},"ok":false}
+{"case":7,"tz":"America/Los_Angeles","expected":{"sinceDay":"2026-03-03","untilDay":"2026-03-09","resolution":"day","timeZone":"America/Los_Angeles"},"actual":{"sinceDay":"2026-03-03","untilDay":"2026-03-09","resolution":"day","timeZone":"America/Los_Angeles"},"ok":true}
+{"case":30,"tz":"America/Los_Angeles","expected":{"sinceDay":"2026-02-08","untilDay":"2026-03-09","resolution":"day","timeZone":"America/Los_Angeles"},"actual":{"sinceDay":"2026-02-08","untilDay":"2026-03-09","resolution":"day","timeZone":"America/Los_Angeles"},"ok":true}
+{"case":90,"tz":"America/Los_Angeles","expected":{"sinceDay":"2025-12-10","untilDay":"2026-03-09","resolution":"day","timeZone":"America/Los_Angeles"},"actual":null,"ok":false}
+Usage windows: 6 differences in 10 cases
+PARITY_DIFFERENCE
+usage.mjs DIFFERENCE
+d15acc90b1634fe6a95026c74a4902ffe659da070a79cea0f33d2402fff29d9d android/apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx
+9922d682d12c85788a499bcafaec6313a5500fee4ad4bc7095eecf048c95f722 android/apps/mobile/src/features/files/filePath.ts
+4f2707f44cb7841e339afb2df429be9b01cd1d086eff854d1b8f387cfc500359 android/packages/shared/src/filePreview.ts
+8d4f8183bcbd8d3d0f95b4fda321b03015afed1ee1d5d1a717de064f81011931 candidate/entry/src/main/ets/pages/Workspace.ets
+c81c1be6c06d59379f1412e44a1880c8f60b345fd8a31c4967bb065b0e3a3a55 android/packages/shared/src/delimitedPreview.ts
+841550bed40612e4238014fd387b65c5a75b3fd333aa7a0ccf5d2af13b38d0ee candidate/entry/src/main/ets/Markdown.ts
+45b3cf96892e4448794fdbfe8eb92ed31d60fbf76b8832d38b41b0acf452a447 candidate/entry/src/main/ets/FileTree.ts
+{"name":"notes.txt","line":null,"android":{"mode":"source","toggle":false},"harmony":{"mode":"source","toggle":false},"fields":[]}
+{"name":"manual.MD","line":null,"android":{"mode":"source","toggle":true},"harmony":{"mode":"source","toggle":true},"fields":[]}
+{"name":"guide.mkd","line":null,"android":{"mode":"source","toggle":true},"harmony":{"mode":"source","toggle":true},"fields":[]}
+{"name":"sales.csv","line":null,"android":{"mode":"preview","toggle":true,"table":{"rows":[["name","amount"],["Lee, A","7"]],"truncated":false}},"harmony":{"mode":"source","toggle":false},"fields":["mode","toggle"]}
+{"name":"numbers.CSV","line":null,"android":{"mode":"preview","toggle":true,"table":{"rows":[["a","b"],["1","2,5"]],"truncated":false}},"harmony":{"mode":"source","toggle":false},"fields":["mode","toggle"]}
+{"name":"list.tsv","line":null,"android":{"mode":"preview","toggle":true,"table":{"rows":[["a","b"],["1","2"]],"truncated":false}},"harmony":{"mode":"source","toggle":false},"fields":["mode","toggle"]}
+{"name":"bom.csv","line":null,"android":{"mode":"preview","toggle":true,"table":{"rows":[["a","b"],["1","2"]],"truncated":false}},"harmony":{"mode":"source","toggle":false},"fields":["mode","toggle"]}
+{"name":"sales.csv","line":2,"android":{"mode":"source","toggle":true},"harmony":{"mode":"source","toggle":false},"fields":["toggle"]}
+{"name":"large.csv","line":null,"android":{"mode":"preview","toggle":true,"table":{"rows":100,"cellLength":1,"truncated":true}},"harmony":{"mode":"source","toggle":false},"fields":["mode","toggle"]}
+{"name":"cell.csv","line":null,"android":{"mode":"preview","toggle":true,"table":{"rows":2,"cellLength":1999,"truncated":true}},"harmony":{"mode":"source","toggle":false},"fields":["mode","toggle"]}
+Differences: 7 of 10
+PARITY_DIFFERENCE
+documents.mjs DIFFERENCE
+46d50244f78255a7a98259722b3a6f15e360e503a9357fa884d76d16d0908481 android/packages/shared/src/markdownFrontmatter.ts
+c3f1f54e9f96067da46a27cf9847eac39c49af04a19fc623d88e1fee40e5c932 android/packages/shared/src/markdownLinks.ts
+33c7673775d1c689ccc14499aec90e0c2ced450742b8e9c6bcc3bee33e1327eb android/packages/shared/src/fileLinks.ts
+9ff7715240bc82a1b23848cb4ea75506b5bdc311468390090582419c96e1c438 android/apps/mobile/src/features/files/FileMarkdownPreview.tsx
+841550bed40612e4238014fd387b65c5a75b3fd333aa7a0ccf5d2af13b38d0ee candidate/entry/src/main/ets/Markdown.ts
+8d4f8183bcbd8d3d0f95b4fda321b03015afed1ee1d5d1a717de064f81011931 candidate/entry/src/main/ets/pages/Workspace.ets
+{"test":"# Body","android":{"title":false},"harmony":{"title":false},"same":true}
+{"test":"title: visible\n# Body","android":{"title":true},"harmony":{"title":true},"same":true}
+{"test":"---\ntitle: internal\n---\n# Body","android":{"title":false},"harmony":{"title":true},"same":false}
+{"test":"﻿---\r\ntitle: internal\r\n...\r\n# Body","android":{"title":false},"harmony":{"title":true},"same":false}
+{"test":"---\ntitle: open\n# Body","android":{"title":true},"harmony":{"title":true},"same":true}
+{"test":"./quick.md","android":["/fixture/docs/quick.md",0],"harmony":["/fixture/docs/quick.md",0],"same":true}
+{"test":"../src/a.ts#L12C3","android":["/fixture/src/a.ts",12],"harmony":["/fixture/src/a.ts",12],"same":true}
+{"test":"../src/a.ts:3","android":["/fixture/src/a.ts",3],"harmony":["/fixture/src/a.ts",3],"same":true}
+{"test":"../src/hello%20world.ts#L2-L4","android":["/fixture/src/hello world.ts",2],"harmony":["/fixture/src/hello world.ts",2],"same":true}
+Differences: 2
+PARITY_DIFFERENCE
+markdown.mjs DIFFERENCE
+candidate/entry/src/main/ets/pages/Index.ets aea2296a4afcc4042df4f85a17751298de88ea9ba508fea77b5b89395a32aed9
+candidate/entry/src/main/ets/Wire.ts 8b6c7ae3a0959ee21468f82aa831859d443a88ec3b4559a3bd79ea087bd1b6ba
+Android handler controls {"multiSelect":["studio:A","studio:B"],"route":[["studio:A","m1"],"A"]}
+PASS S1 B empty {"actual":["B",""],"expected":["B",""]}
+PASS S1 A restored {"actual":["A","ordinary"],"expected":["A","ordinary"]}
+GAP M1 queue A→B→A {"actual":["",""],"expected":["q1","unsaved"]}
+GAP M1 queue q1→q2 {"actual":["q2","second"],"expected":["q1","unsaved"]}
+PASS S1 title search {"actual":["A"],"expected":["A"]}
+GAP S1 message search saffron {"actual":[],"expected":["A"]}
+PASS S1 message search done {"actual":["A"],"expected":["A"]}
+PASS S1 message search missing {"actual":[],"expected":[]}
+GAP M2 quote only selected text with source {"actual":"> Use saffron only once","expected":"[Assistant quote](t3-citation://v1/studio/A/m1?text=saffron&start=4&end=11&prefix=Use+&suffix=+only+once)"}
+PASS Custom running first before shelves {"actual":["A","B"],"expected":["A","B"]}
+GAP Custom running first in rendered list order {"actual":["B","A"],"expected":["A","B"]}
+PASS Custom only running filter {"actual":["A"],"expected":["A"]}
+Mutation control: rejected injected stale ordinary draft. Natural gaps: 5
+PARITY_DIFFERENCE
+actions.mjs DIFFERENCE

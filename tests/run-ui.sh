@@ -9,7 +9,7 @@ done
 cd "$work"
 sed -i '' 's/t3pocket/t3pocketqa/' AppScope/app.json5
 sed -i '' 's/T3 Pocket/T3 测试/' AppScope/resources/base/element/string.json
-sed -i '' "s@s.origin + path@'http://127.0.0.1:45820' + path@;s@'wss://' + s.origin.slice(8)@'ws://127.0.0.1:45820'@" entry/src/main/ets/Studio.ets
+sed -i '' "s@s.origin + path@'http://127.0.0.1:45820' + path@;s@'wss://' + s.origin.slice(8)@'ws://127.0.0.1:45820'@;s@s.origin + link.relativeUrl@'http://127.0.0.1:45820' + link.relativeUrl@" entry/src/main/ets/Studio.ets
 scripts/build.sh >../qa.log 2>&1
 target="${POCKET_QA_TARGET:-127.0.0.1:5555}"
 case "$target" in

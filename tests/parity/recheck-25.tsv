@@ -1,0 +1,26 @@
+原注册路由	本轮复验动作	回放日志位置	断言通过标记	本条未覆盖的边界
+SettingsLinkedEnvironments	关联列表打开 QA peer 查看只读权限	recheck25.log:3	Settings QA: environment probe and linked environment details.	实际关联与解绑
+SettingsNavigation	显示问题、PR、用量与重置入口	recheck25.log:14	Settings QA: navigation · 问题, PR, 用量, 重置导航标签	重置、排序和持久化
+SettingsKeyboard	键盘页显示回车换行和发送选项	recheck25.log:21	Settings QA: keyboard · 系统输入法, Return 键, 换行, 发送消息	切换、保存和实际输入
+SettingsScheduledTaskEdit	已存任务查看目标、模型和时间，修改后确认放弃	recheck25.log:34	Settings QA: loopback task list, model picker, branch choice, thread picker, discard, new dr	保存及写失败
+SettingsScheduledTaskBranch	选择基准分支并确认回填草稿	recheck25.log:34	Settings QA: loopback task list, model picker, branch choice, thread picker, discard, new dr	分支搜索和失效项目
+SettingsModelPicker	源控文案选择器列出 QA 候选模型和筛选入口，不更改默认项	recheck25.log:39	Panel QA: source picker lists multiple Studio models	无可用模型、跨环境与写入失败
+SettingsUsageAccount	进入账号确认剩余额度并返回；订阅独立推送配额账号，在详情内来回切换 62% 剩余与 38% 已用并返回	recheck25k.log:2	QA subscription: HTTP quota account 62% remaining, 38% used and return	真实重置时间及账号策略；外部来源真实限流和断连后刷新
+Home	从分组和会话列表进入指定会话，切换共享标签后返回	recheck25d.log:2	QA passed for nested files, shared tab and usage	搜索返回、宽窄布局与历史排序
+PullRequestReviewers	选择审阅者并核对详情回显	recheck25j.log:10	QA review: PullRequestReviewers	取消、撤销和真实提交
+PullRequestFilterSearch	按作者筛选并核对结果与清空入口	recheck25j.log:2	QA review: PullRequestFilterSearch	多字段组合和无结果
+PullRequestDiscussion	讨论翻页、回复回显及解决状态	recheck25j.log:8	QA review: PullRequestDiscussion	真实发布、撤销解决和冲突
+PullRequestInlineComment	选新增行，保存行内草稿，返回显示草稿数	recheck25j.log:6	QA review: PullRequestInlineComment	跨端冲突及真实发布
+PullRequestEdit	修改描述并核对回显	recheck25j.log:12	QA review: PullRequestEdit	标题、失败重试和真实写入
+IssueEdit	编辑标题并核对回显	recheck25j.log:17	QA review: IssueEdit	正文、冲突和真实写入
+IssueFilterSearch	按负责人筛选并核对结果	recheck25j.log:13	QA review: IssueFilterSearch	组合筛选及空结果
+Thread	会话内预览图片、打开 Markdown 链接后回消息	recheck25d.log:2	QA passed for nested files, shared tab and usage	真实发送与完整长会话
+AddProjectDestination	带环境 ID 进入仓库目标目录，核对合成默认路径与仓库 URL；隔离仓库地址解析到默认路径，打开克隆目的地后返回	recheck25h.log:8	Project QA: remote destination has matched root and repository without clone	系统键盘手输、克隆执行和权限变化；克隆、冲突处理与取消在途下载
+NewTaskFile	进入嵌套文件，正文与复制入口出现，退出回到目录和草稿	recheck25h.log:5	Draft QA: file body returned to tree then unsubmitted draft	大文件和返回后的文字选区
+NewTaskAttachment	从隔离文件选择器打开文本，读到正文后返回并移除草稿附件	recheck25h.log:3	Draft QA: local attachment text opened, returned and removed before submit	系统拒权、大文件及选择中切换环境
+ThreadBrowserPreview	过滤两标签，最近页、画面、刷新、后退、切页及交回再接管	recheck25b.log:30	Browser: filtered 2 tabs, latest, refresh, history, switch, release and take control.	真实流、断线后控制归属与末标签退出
+ThreadReview	读取轮次和工作区更改，折叠差异并查看文件	recheck25j.log:19	QA review: ThreadReview	多轮次与拒权
+ThreadFile	换行、复制入口、Markdown 源码切换、越界链接拦截、图片、视频末尾和嵌套链接返回；HTML 源码切换、EPUB 翻章与损坏重试、行锚点和返回位置、音频就绪	recheck25d.log:2	QA passed for nested files, shared tab and usage	剪贴板内容、真实大文件及原生 PDF；音频听感、原生 PDF 和真实大文件
+ThreadAttachment	展开隔离消息的双图片库并来回翻页；进入音频控件，播放后控件显示暂停；消息多图往返、语音播放态和 EPUB 翻章	recheck25.log:59	Attachments: message-scoped gallery, in-memory playback and EPUB without saving.	保存到相册与系统预览器；实际听感、系统音频中断及保存；实际听感、保存和 PDF
+ThreadQueue	进入队列编辑器，核对原始消息内容	recheck25.log:52	Queue QA: held row opened with the original queued text	保存、移动、取消和真实队列状态
+GitOverview	从项目菜单打开 Git，核对刷新、分支和提交入口	recheck25j.log:18	QA review: GitOverview	真实仓库变化

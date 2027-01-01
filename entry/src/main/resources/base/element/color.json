@@ -2,47 +2,71 @@
   "color": [
     {
       "name": "start_window_background",
-      "value": "#FAFAFC"
+      "value": "#FFFFFF"
     },
     {
       "name": "ui_text",
-      "value": "#202028"
+      "value": "#19191C"
     },
     {
       "name": "ui_muted",
-      "value": "#646474"
+      "value": "#71717A"
     },
     {
       "name": "ui_canvas",
-      "value": "#FAFAFC"
+      "value": "#FCFCFC"
     },
     {
       "name": "ui_fill",
-      "value": "#EFEFF4"
+      "value": "#F4F4F4"
     },
     {
       "name": "ui_selected",
-      "value": "#EAE8FB"
+      "value": "#E6E6E7"
     },
     {
       "name": "ui_line",
-      "value": "#DEDEE7"
+      "value": "#E9E9EA"
     },
     {
       "name": "ui_accent",
-      "value": "#5544BB"
+      "value": "#1A4ED7"
     },
     {
       "name": "ui_attention",
-      "value": "#945103"
+      "value": "#333333"
     },
     {
       "name": "ui_online",
-      "value": "#228358"
+      "value": "#444444"
     },
     {
       "name": "ui_on_accent",
       "value": "#FFFFFF"
+    },
+    {
+      "name": "ui_link",
+      "value": "#1550BD"
+    },
+    {
+      "name": "ui_thread_link",
+      "value": "#007A75"
+    },
+    {
+      "name": "ui_run",
+      "value": "#087E60"
+    },
+    {
+      "name": "ui_failure",
+      "value": "#B34136"
+    },
+    {
+      "name": "ui_inline_code",
+      "value": "#F0F0F0"
+    },
+    {
+      "name": "ui_message",
+      "value": "#EEEEF0"
     }
   ]
 }

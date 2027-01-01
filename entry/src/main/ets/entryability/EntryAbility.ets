@@ -1,3 +1,4 @@
+import { settingsLocation } from '../ThreadLinks'
 import { UIAbility, Want } from '@kit.AbilityKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
 import { window } from '@kit.ArkUI'
@@ -9,6 +10,11 @@ export default class EntryAbility extends UIAbility {
   onForeground(): void { AppStorage.setOrCreate('pocketForeground',true) }
   onBackground(): void { AppStorage.setOrCreate('pocketForeground',false) }
   private handleReminder(want: Want): void {
+    const uri = want.uri
+    if (uri && uri.length<=2048 && (uri.startsWith('https://app.t3.codes/new/add-project/destination?') || settingsLocation(uri) || uri.startsWith('t3-thread://') || uri.startsWith('https://app.t3.codes/threads/') || uri.startsWith('https://app.t3.codes/workflows/'))) {
+      AppStorage.setOrCreate('pocketDeepLink',uri)
+      return
+    }
     const route = want.parameters?.pocketReminder
     if (typeof route === 'string' && route.length <= 1024) AppStorage.setOrCreate(reminderKey,route)
   }

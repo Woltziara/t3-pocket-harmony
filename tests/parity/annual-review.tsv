@@ -1,0 +1,1 @@
+Wrapped	apps/mobile/src/features/wrapped/WrappedRouteScreen.tsx:228	年度报告读取可连接环境，样本足够时播放，导出 PNG，权限不足时回到环境管理	Usage.ets:readYear	已修待设备	年度汇总、样本阈值、报告翻页和 PNG 导出已接。隔离模拟器验证报告统计，导出待验。

@@ -30,9 +30,16 @@ def walk(node):
 def dump():
     with tempfile.TemporaryDirectory() as directory:
         local_layout = Path(directory) / 'layout.json'
-        device('shell', 'uitest', 'dumpLayout', '-p', device_layout)
-        device('file', 'recv', device_layout, str(local_layout))
-        return list(walk(json.loads(local_layout.read_text(encoding='utf-8'))))
+        for attempt in range(3):
+            local_layout.unlink(missing_ok=True)
+            try:
+                device('shell', 'uitest', 'dumpLayout', '-p', device_layout)
+                device('file', 'recv', device_layout, str(local_layout))
+                return list(walk(json.loads(local_layout.read_text(encoding='utf-8'))))
+            except (OSError, json.JSONDecodeError, subprocess.CalledProcessError):
+                if attempt==2:
+                    raise
+                time.sleep(.35)
 
 
 def wait_for(*labels):
@@ -62,12 +69,18 @@ def main():
     wait_for('扫描配对码', '或粘贴 HTTPS 配对链接')
     act('或粘贴 HTTPS 配对链接', 'https://studio.example/pair#token=test')
     act('确认连接')
-    wait_for('已连接', '修复周报导出', '工作流')
+    wait_for('修复周报导出')
     print('Simulator QA: synthetic pairing opened the Studio thread list.', flush=True)
 
+    from simulator_workspace import click_key
+    click_key('thread-filter-menu')
     act('工作流')
     act('Review fixture run')
-    wait_for('等待', 'Approve the fixture result?', 'Fixture checked')
+    wait_for('等待', 'Approve the fixture result?', 'check fixture')
+    click_key('workflow-step-check fixture')
+    wait_for('Fixture checked')
+    act('‹')
+    wait_for('Approve the fixture result?', 'check fixture')
     act('Approve')
     act('确认')
     answered = wait_for('Fixture choice recorded', '完成')

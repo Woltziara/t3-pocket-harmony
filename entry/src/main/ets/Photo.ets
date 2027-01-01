@@ -59,3 +59,29 @@ export async function choose(): Promise<Photo | undefined> {
     throw new Error('无法读取图片')
   }
 }
+
+function queuedPath(context: common.UIAbilityContext, id: string): string {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error('附件编号无效')
+  return context.filesDir + '/offline-' + id
+}
+
+export async function storeQueuedAttachment(context: common.UIAbilityContext,id: string,data: ArrayBuffer): Promise<void> {
+  const file = await fs.open(queuedPath(context,id),fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC)
+  try {
+    if (await fs.write(file.fd,data) !== data.byteLength) throw new Error('离线附件保存失败')
+  } finally { await fs.close(file) }
+}
+
+export async function readQueuedAttachment(context: common.UIAbilityContext,id: string,size: number): Promise<ArrayBuffer> {
+  const file = await fs.open(queuedPath(context,id),fs.OpenMode.READ_ONLY)
+  try {
+    if ((await fs.stat(file.fd)).size !== size) throw new Error('离线附件大小已改变')
+    const data = new ArrayBuffer(size)
+    if (await fs.read(file.fd,data) !== size) throw new Error('离线附件读取失败')
+    return data
+  } finally { await fs.close(file) }
+}
+
+export function removeQueuedAttachment(context: common.UIAbilityContext,id: string): void {
+  try { fs.unlinkSync(queuedPath(context,id)) } catch (e) {}
+}

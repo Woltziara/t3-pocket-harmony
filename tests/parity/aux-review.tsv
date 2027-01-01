@@ -1,0 +1,10 @@
+ThreadInspectorFullscreen	apps/mobile/src/features/threads/thread-inspector-preview.tsx:97	检查器显示会话时点最大化，按环境和会话打开全屏，退出回检查器	PeerThread.ets:build	已修待设备	本环境代理检查器全屏与关联会话分开。模拟器核对最大化、系统返回保留正文、回列表、回来源会话；转屏待核。
+ThreadDevicePreview	apps/mobile/src/features/threads/ThreadDetailScreen.tsx:615	设备能力可用且未在检查器内打开时进入设备流，切设备、旋转，设备清空或关闭返回	ThreadPreview.ets:choose	确认差异	模拟器验证双主机同序列号、旋转显示与返回。尚缺原生视频流和设备旋转命令。
+ThreadBrowserPreview	apps/mobile/src/features/threads/ThreadDetailScreen.tsx:629	非草稿且环境支持 serverBrowser 时进入指定或最近标签，后退、刷新、切页，关闭最后标签返回	ThreadPreview.ets:readTabs	确认差异	过滤最近标签、接管与交还、后退、重载和切换均已跑。与原版一样，首次和更新后收到空列表均关闭；检查器联动和下载对话框仍缺。
+ThreadLocalPreview	apps/mobile/src/features/threads/thread-inspector-preview.tsx:66	检查器持有本地预览地址时最大化，编辑网址、刷新、上一页或关闭返回	ThreadPreview.ets:openPage	确认差异	模拟器验证仅回环服务发现、隧道 HTTP 正文和刷新。动态页面、HTTPS 与检查器联动仍缺。
+ThreadMcpApp	apps/mobile/src/features/threads/McpAppWebView.tsx:468	工具请求全屏且页面聚焦、无待确认输入时打开，退出回内嵌或等待审批时自动关闭	McpDocument.ets:build	确认差异	签名文档、全屏与资源读取许可已接，模拟器从工具进入全屏、重载并退出。文档请求隔离在离线宿主验证。工具执行与模型上下文更新仍缺。
+ThreadAttachment	apps/mobile/src/features/threads/ThreadFeed.tsx:940	消息点非 PDF 文件打开附件，可查看内容、保存或返回原消息	AuxiliaryAttachment.ets:read	已修待设备	模拟器进入两张图片、来回切换，合成 WAV 由播放变为暂停，EPUB 第一章进第二章再返回会话。未核对真实听感、系统分享保存及真实 PDF。
+ThreadGuestShare	apps/mobile/src/features/threads/thread-list-items.tsx:2201	允许访客分享时从会话菜单打开，无待处理访客消息且有权限才能创建，显示一次链接供复制分享，关闭返回	ThreadTools.ets:confirmCloseGuest	已修待设备	模拟器进入访客共享确认后取消。创建、撤销及接收端未实测。
+ThreadWorkspaceFolder	apps/mobile/src/features/threads/ThreadWorkspaceSheet.tsx:70	工作目录缺失且可迁移时选择目录或更改项目目录，成功迁移返回，失败保留	ThreadTools.ets:browse	已修待设备	模拟器选择目录后取消返回，真实修复命令待验。
+ThreadWorkspace	apps/mobile/src/features/threads/thread-list-items.tsx:2207	可移动、可换项目且未归档时点移动，选择项目或无项目，成功关闭，失败留页	ThreadTools.ets:move	已修待设备	实现工作空间入口与目标选择，模拟器取消回退，未实际迁移。
+ThreadHandoff	apps/mobile/src/features/threads/thread-list-items.tsx:2214	允许交接且会话可转移时选择目标机及必要项目，有本地待发时阻止，成功关闭，失败保留	ThreadTools.ets:handoff	已修待设备	模拟器选目标并取消交接。实际发起和待处理冲突待验。

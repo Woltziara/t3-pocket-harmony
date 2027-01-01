@@ -1,0 +1,96 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self' about:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<style>html,body,iframe{margin:0;border:0;height:100%;width:100%;color-scheme:light dark}iframe{display:block}#state{padding:12px;font:14px system-ui}</style>
+<div id="state">正在验证文档…</div>
+<script>
+'use strict'
+let dispose = () => {}
+let resourceChannel
+let nextRequest = 0
+window.addEventListener('message', event => {
+  if ((event.source !== window && event.source !== null) || event.data !== 'pocket-resources' || event.ports.length !== 1) return
+  if (resourceChannel) resourceChannel.close()
+  resourceChannel = event.ports[0]
+  resourceChannel.start()
+})
+function mountDocument(html, proof) {
+  dispose()
+  const frame = document.createElement('iframe')
+  frame.setAttribute('sandbox', 'allow-scripts')
+  frame.setAttribute('referrerpolicy', 'no-referrer')
+  frame.setAttribute('allow', "camera 'none'; microphone 'none'; clipboard-read 'none'; geolocation 'none'; clipboard-write 'none'")
+  const state = document.querySelector('#state')
+  let port, timeout
+  const pending = new Map()
+  const resource = event => {
+    if (!port || !frame.isConnected || typeof event.data !== 'string') return
+    const reply = JSON.parse(event.data)
+    const request = pending.get(reply.seq)
+    if (!request) return
+    pending.delete(reply.seq)
+    const response = {jsonrpc:'2.0',id:request.id}
+    if (reply.data) response.result=reply.data
+    else response.error={code:-32000,message:'Resource unavailable'}
+    port.postMessage({message:response,origin:'null'})
+  }
+  const close = () => {
+    window.removeEventListener('message', verify)
+    clearTimeout(timeout)
+    if (port) port.close()
+    frame.removeDispatcher?.()
+    pending.clear()
+    if (resourceChannel) resourceChannel.removeEventListener('message',resource)
+    frame.remove()
+  }
+  const verify = event => {
+    if (event.source !== frame.contentWindow || !event.data || event.data.t3 !== 't3-mcp-app-document' ||
+        !proof || event.data.proof !== proof || event.ports.length !== 1 || port) return
+    window.removeEventListener('message', verify)
+    clearTimeout(timeout)
+    port = event.ports[0]
+    if (resourceChannel) resourceChannel.addEventListener('message',resource)
+    port.onmessage = event => {
+      if (event.data?.closed) close()
+      else if (event.data?.alive) port.postMessage({alive:event.data.alive})
+    }
+    const dispatch = event => {
+      const message = event.data
+      if (event.source !== frame.contentWindow || message?.jsonrpc !== '2.0' ||
+          typeof message.method !== 'string' || !port || !frame.isConnected) return
+      if (message.id === undefined || !['string','number'].includes(typeof message.id)) return
+      const response = {jsonrpc:'2.0',id:message.id}
+      if (message.method === 'ui/initialize') {
+        response.result = {
+          protocolVersion:'2026-01-26',hostInfo:{name:'T3 Pocket',version:'0.1.7'},
+          hostCapabilities:resourceChannel?{serverResources:{}}:{},hostContext:{displayMode:'fullscreen',platform:'mobile',
+          locale:navigator.language,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}
+        }
+      } else if (message.method === 'resources/read' && resourceChannel &&
+        typeof message.params?.uri === 'string' && message.params.uri.length <= 4096 && pending.size<4) {
+        const seq=++nextRequest
+        pending.set(seq,{id:message.id})
+        resourceChannel.postMessage(JSON.stringify({seq,uri:message.params.uri}))
+        return
+      } else if (message.method === 'ui/request-display-mode') {
+        response.result = {mode:'fullscreen'}
+      } else {
+        response.error={code:-32601,message:'Unavailable in this viewer'}
+      }
+      port.postMessage({message:response,origin:'null'})
+    }
+    window.addEventListener('message',dispatch)
+    frame.removeDispatcher=()=>window.removeEventListener('message',dispatch)
+    state.hidden = true
+    frame.style.visibility = 'visible'
+  }
+  dispose=close
+  window.addEventListener('pagehide',close,{once:true})
+  window.addEventListener('message',verify)
+  timeout=setTimeout(() => {close();state.textContent='此工具页未能通过 Studio 文档验证，返回后可重试。'},5000)
+  frame.style.visibility='hidden'
+  frame.srcdoc=html
+  document.body.appendChild(frame)
+}
+</script>

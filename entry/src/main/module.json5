@@ -2,11 +2,23 @@
   "name":"entry","type":"entry","description":"$string:module_desc","mainElement":"EntryAbility",
   "deviceTypes":["phone","tablet"],"deliveryWithInstall":true,"installationFree":false,
   "pages":"$profile:main_pages",
-  "requestPermissions":[{"name":"ohos.permission.INTERNET","reason":"$string:internet_reason","usedScene":{"abilities":["EntryAbility"],"when":"always"}}],
+  "requestPermissions":[
+    {"name":"ohos.permission.INTERNET","reason":"$string:internet_reason","usedScene":{"abilities":["EntryAbility"],"when":"always"}},
+    {"name":"ohos.permission.MICROPHONE","reason":"$string:microphone_reason","usedScene":{"abilities":["EntryAbility"],"when":"inuse"}}
+  ],
   "extensionAbilities":[{"name":"WorkFormAbility","srcEntry":"./ets/form/WorkFormAbility.ets",
     "type":"form","exported":true,"metadata":[{"name":"ohos.extension.form","resource":"$profile:form_config"}]}],
   "abilities":[{"name":"EntryAbility","srcEntry":"./ets/entryability/EntryAbility.ets",
     "description":"$string:module_desc","icon":"$media:layered_image","label":"$string:app_name",
     "startWindowIcon":"$media:startIcon","startWindowBackground":"$color:start_window_background","exported":true,
-    "skills":[{"entities":["entity.system.home"],"actions":["ohos.want.action.home"]}]}]
+    "skills":[{"entities":["entity.system.home"],"actions":["ohos.want.action.home"]},
+      {"entities":["entity.system.browsable"],"actions":["ohos.want.action.viewData"],
+       "uris":[{"scheme":"t3-thread","host":"v1"},{"scheme":"t3-thread","host":"v2"},
+         {"scheme":"https","host":"app.t3.codes","pathStartWith":"threads/"},
+         {"scheme":"https","host":"app.t3.codes","path":"new/add-project/destination"},
+         {"scheme":"https","host":"app.t3.codes","path":"settings/project-grouping"},
+         {"scheme":"https","host":"app.t3.codes","path":"settings/new-threads"},
+         {"scheme":"https","host":"app.t3.codes","path":"settings/agent-behavior"},
+         {"scheme":"https","host":"app.t3.codes","path":"settings/environment-new"},
+         {"scheme":"https","host":"app.t3.codes","pathStartWith":"workflows/"}]}]}]
 }}

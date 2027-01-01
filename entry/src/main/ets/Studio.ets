@@ -1,8 +1,11 @@
+import { readablePath } from './FileTree'
+import { readFailure, readFailureText } from './Wire'
 import { http, webSocket } from '@kit.NetworkKit'
 import { asset } from '@kit.AssetStoreKit'
 import { util } from '@kit.ArkTS'
 import { BusinessError } from '@kit.BasicServicesKit'
-import { Envelope, PhotoInfo, Receipt, uploadFrame, Command, Environment, Grant, History, TimelineEntry, Pairing, Project, ProjectCreate, McpGateway, mcpGatewayFrame, FolderListing, browseFrame, QueuedRun, queuedRuns, RuntimeRequest, SecretResponse, Session, Shell, exchange, frame, historyPath, timeline, localUserMessages, receipt, shellPath, rpcFrame, streamControl, WorkflowDetail, verifiedEnvironment } from './Wire'
+import { acceptSnapshot } from './Recovery'
+import { Envelope, PhotoInfo, Receipt, uploadFrame, Command, Environment, Grant, History, TimelineEntry, Pairing, Project, ProjectCreate, McpGateway, mcpGatewayFrame, FolderListing, browseFrame, QueuedRun, queuedRuns, RuntimeRequest, SecretResponse, Session, Shell, exchange, frame, historyPath, timeline, localUserMessages, receipt, fullShellPath, shellPath, rpcFrame, streamControl, WorkflowDetail, verifiedEnvironment, allowsProviderSwitch, allowsLivePermissions, steerableRun, ThreadFork } from './Wire'
 
 function alias(key: string = ''): asset.AssetMap {
   const a: asset.AssetMap = new Map()
@@ -50,6 +53,7 @@ interface Headers {
 }
 interface Ticket { ticket: string }
 export interface Feed {
+  canSwitchProvider: boolean; canSwitchPermissions: boolean; steerableRunId: string
   lines: TimelineEntry[]; localUserMessageIds: string[]; limited: boolean; eventLogId?: string; snapshotSequence?: number
   runtimeRequests: RuntimeRequest[]
   queued: QueuedRun[]
@@ -98,10 +102,24 @@ export async function login(p: Pairing): Promise<Session> {
   if (grant.token_type !== 'Bearer' || !grant.access_token) throw new Error('此服务器不支持当前配对方式')
   return {origin:p.origin,token:grant.access_token,workspaceKey:util.generateRandomUUID(),environmentId:environment.environmentId}
 }
-export async function fetchShell(s: Session): Promise<Shell> {
-  const data = JSON.parse(await request(s,shellPath)) as Shell
+async function readShell(s: Session, path: string): Promise<Shell> {
+  const data = JSON.parse(await request(s,path)) as Shell
   if (!Array.isArray(data.threads) || !Array.isArray(data.projects)) throw new Error('请检查 T3 Code 版本')
   return data
+}
+
+export async function fetchShell(s: Session, selectedId: string = ''): Promise<Shell> {
+  const listed = await readShell(s,shellPath)
+  if (!selectedId || listed.threads.some(row => row.id === selectedId)) return listed
+
+  // Studio omits idle subagents from the sidebar, including a child that just finished.
+  const full = await readShell(s,fullShellPath)
+  if (!acceptSnapshot(listed,full) || listed.eventLogId !== full.eventLogId) {
+    throw new Error('Studio 会话列表正在更新，请稍后重试')
+  }
+  const visible = new Set(listed.threads.map(row => row.id))
+  full.threads = full.threads.filter(row => row.id === selectedId || visible.has(row.id))
+  return full
 }
 export async function fetchFeed(s: Session,id: string,full: boolean): Promise<Feed> {
   const h = JSON.parse(await request(s,historyPath(id,true))) as History
@@ -115,10 +133,16 @@ export async function fetchFeed(s: Session,id: string,full: boolean): Promise<Fe
     if (recent.length && boundary < 0) throw new Error('历史记录尚未对齐，请重新加载')
     lines = all.slice(0,Math.max(boundary,0)).concat(recent)
   }
-  return {lines:lines,localUserMessageIds:localUserMessages(h,id,lines),limited:!full && !!h.hasMoreHistory,
+  return {steerableRunId:steerableRun(h,id),canSwitchPermissions:allowsLivePermissions(h,id),canSwitchProvider:allowsProviderSwitch(h,id),lines:lines,localUserMessageIds:localUserMessages(h,id,lines),limited:!full && !!h.hasMoreHistory,
     runtimeRequests:h.projection?.thread?.id === id ? (h.projection.runtimeRequests ?? []) : [],
     queued:queuedRuns(h,id),
     eventLogId:h.eventLogId,snapshotSequence:h.snapshotSequence}
+}
+
+export async function previewTicket(s:Session):Promise<string> {
+  const result=JSON.parse(await request(s,'/api/auth/websocket-ticket/media',true)) as Ticket
+  if (!result.ticket) throw new Error('无法取得预览权限')
+  return result.ticket
 }
 
 async function socketAddress(s: Session): Promise<string> {
@@ -187,6 +211,9 @@ async function rpc(s: Session, body: string, operation: string): Promise<Receipt
       clearTimeout(timer)
       ws.close().catch(() => {})
       if (status === 'ok' && result) resolve(result)
+      else if (operation === 'read') {
+        reject(new Error('读取失败：' + readFailureText(status)))
+      }
       else if (operation === 'browse') {
         reject(new Error(status === 'failed' ? 'Studio 没有返回目录。请检查此连接的目录权限，或换一个位置' : '暂时无法读取目录，请重试'))
       }
@@ -194,7 +221,7 @@ async function rpc(s: Session, body: string, operation: string): Promise<Receipt
       else if (status === 'rejected') reject(new CommandRejected('Studio 拒绝了操作，请刷新后检查会话状态'))
       else reject(new Error(sent ? '未收到回执，请先查看会话再决定是否重发' : '未能建立指令通道，请重试'))
     }
-    timer = setTimeout(() => finish('timeout'),16000)
+    timer = setTimeout(() => finish('timeout'),operation === 'read' ? 45000 : 16000)
     ws.on('open', () => {
       if (done || sent) return
       sent = true
@@ -215,8 +242,8 @@ async function rpc(s: Session, body: string, operation: string): Promise<Receipt
         } else if (operation === 'mcp') {
           finish(reply.exit?._tag === 'Success' && typeof value?.enabled === 'boolean' &&
             Array.isArray(value.servers) ? 'ok' : 'failed', value)
-        } else if (operation === 'workflow') {
-          finish(reply.exit?._tag === 'Success' ? 'ok' : 'rejected', value ?? {})
+        } else if (operation === 'workflow' || operation === 'read') {
+          finish(reply.exit?._tag === 'Success' ? 'ok' : operation === 'read' ? readFailure(reply) : 'rejected', value ?? {})
         } else {
           const outcome = reply.exit?._tag === 'Failure' ? 'rejected' :
             receipt(JSON.stringify(reply)) === 'ok' ? 'ok' : 'protocol'
@@ -230,7 +257,7 @@ async function rpc(s: Session, body: string, operation: string): Promise<Receipt
   })
 }
 
-export async function dispatch(s: Session,c: Command): Promise<void> {
+export async function dispatch(s: Session,c: Command | ThreadFork): Promise<void> {
   await rpc(s,frame(c),'dispatch')
 }
 export async function workflowDetail(s: Session,runId: string): Promise<WorkflowDetail> {
@@ -241,26 +268,126 @@ export async function workflowDetail(s: Session,runId: string): Promise<Workflow
 export async function workflowOperation(s: Session,method: string,payload: Object): Promise<void> {
   await rpc(s,rpcFrame(method,payload),'workflow')
 }
-export async function studioRead(s: Session,method: string,payload: Object): Promise<Object> {
+interface SessionAccess { authenticated: boolean; permissions?: string[]; scopes?: string[] }
+export async function settingsSpeechModels(s:Session):Promise<Object> {
+  await describe(s)
+  return JSON.parse(await request(s,'/api/voice/models')) as Object
+}
+
+export async function sessionPermissions(s: Session): Promise<string[]> {
+  await describe(s)
+  const state = JSON.parse(await request(s,'/api/auth/session')) as SessionAccess
+  const granted = state.permissions ?? state.scopes
+  if (!state.authenticated || !Array.isArray(granted)) throw new Error('无法确认当前配对权限')
+  return granted
+}
+
+export async function terminalAccess(s: Session): Promise<boolean> {
+  return (await sessionPermissions(s)).includes('terminal:operate')
+}
+
+export async function terminalWrite(s: Session,threadId: string,terminalId: string,data: string,pid: number): Promise<void> {
+  if (!data || data.length > 65536) throw new Error('终端输入长度超出限制')
+  const payload: TerminalInput = {threadId,terminalId,data,expectedPid:pid}
+  await rpc(s,rpcFrame('terminal.write',payload),'workflow')
+}
+
+interface TerminalInput { threadId: string; terminalId: string; data: string; expectedPid: number }
+
+export async function taskWrite(s: Session,method: string,payload: Object): Promise<Object> {
   await describe(s)
   return await rpc(s,rpcFrame(method,payload),'workflow')
 }
+
+export async function studioPrDiff(s: Session, payload: Object): Promise<Object> {
+  await describe(s)
+  return JSON.parse(await request(s,'/api/pull-requests/diff',true,JSON.stringify(payload),'application/json')) as Object
+}
+
+export async function studioRead(s: Session,method: string,payload: Object): Promise<Object> {
+  try { await describe(s) } catch (e) { throw new Error('读取失败：无法确认已配对的 Studio') }
+  return await rpc(s,rpcFrame(method,payload),'read')
+}
 interface AttachmentResource { _tag: string; attachmentId: string; fileName: string; mimeType: string }
-interface AssetRequest { resource: AttachmentResource }
+interface WorkspaceAsset { _tag: string; cwd: string; path: string }
+interface ThreadAsset { _tag: string; threadId: string; path: string }
+interface AssetRequest { resource: AttachmentResource | WorkspaceAsset | ThreadAsset }
+
+export async function workspaceAsset(s: Session, root: string, path: string, threadId: string = ''): Promise<string> {
+  if (!root || !path || !readablePath(path)) throw new Error('媒体路径无效')
+  const resource: WorkspaceAsset | ThreadAsset = threadId ?
+    {_tag:'media-file',threadId:threadId,path:path} as ThreadAsset :
+    {_tag:'draft-workspace-file',cwd:root,path:path} as WorkspaceAsset
+  const request: AssetRequest = {resource:resource}
+  return await resolveAsset(s,request)
+}
+
+interface ToolDocument { _tag:string; attachmentId:string; fileName:string; mimeType:string; disposition:string
+  renderIntent:string; mcpAppDocumentId:string }
+interface ToolDocumentRequest { resource:ToolDocument }
+interface ToolDocumentGrant extends AssetLink { mcpAppDocumentProof?:string }
+
+export async function toolDocument(s:Session,assetId:string,tool:string,documentId:string):Promise<string[]> {
+  const resource:ToolDocument = {_tag:'attachment',attachmentId:assetId,
+    fileName:(tool.replace(/[^a-zA-Z0-9_.-]+/g,'-').slice(0,80)||'app')+'.html',
+    mimeType:'text/html',disposition:'inline',renderIntent:'mcp-app',mcpAppDocumentId:documentId}
+  const payload:ToolDocumentRequest={resource:resource}
+  const grant=await studioRead(s,'assets.createUrl',payload) as ToolDocumentGrant
+  const proof=grant.mcpAppDocumentProof
+  if (!proof || typeof proof !== 'string' || proof.length>8192 || !proof.trim()) throw new Error('Studio 尚不支持独立的工具页面')
+  const url=validatedAsset(s,grant)
+  const conn=http.createHttp()
+  const cap=4*1024*1024
+  try {
+    const response=await conn.request(url,{
+      method:http.RequestMethod.GET,maxRedirects:0,usingCache:false,connectTimeout:6000,readTimeout:15000,
+      maxLimit:cap,expectDataType:http.HttpDataType.STRING
+    })
+    if (response.responseCode!==200 || typeof response.result!=='string' || !response.result ||
+        response.result.length>cap || !response.result.includes('postMessage')) {
+      throw new Error('工具页面未附带可验证的文档通道')
+    }
+    return [response.result,proof]
+  } finally { conn.destroy() }
+}
+
+async function resolveAsset(s: Session, request: AssetRequest): Promise<string> {
+  const link = await studioRead(s,'assets.createUrl',request) as AssetLink
+  return validatedAsset(s,link)
+}
+
+function validatedAsset(s:Session,link:AssetLink):string {
+  if (typeof link.relativeUrl !== 'string' || link.relativeUrl.length > 16384 || !/^\/api\/assets\/(?!\.{1,2}\/)[\w.-]+\/(?!(?:\.|%2[eE]){1,2}$)[^/\\?#\s]+$/.test(link.relativeUrl)) {
+    throw new Error('Studio 返回的资源地址无效')
+  }
+  return s.origin + link.relativeUrl
+}
 interface AssetLink { relativeUrl: string }
+export async function downloadWorkspaceFile(s:Session,root:string,path:string,threadId:string=''):Promise<ArrayBuffer> {
+  const url = await workspaceAsset(s,root,path,threadId)
+  const conn = http.createHttp()
+  const limit = 20*1024*1024
+  try {
+    const response = await conn.request(url,{
+      method:http.RequestMethod.GET, maxRedirects:0, usingCache:false, connectTimeout:8000, readTimeout:40000,
+      maxLimit:limit, expectDataType:http.HttpDataType.ARRAY_BUFFER
+    })
+    if (response.responseCode !== 200 || !(response.result instanceof ArrayBuffer) ||
+        response.result.byteLength > limit) throw new Error('文件预览读取失败或超过 20 MB')
+    return response.result
+  } finally { conn.destroy() }
+}
+
 export async function downloadAttachment(s: Session,info: PhotoInfo): Promise<ArrayBuffer> {
   if (!info.id || !/^[a-zA-Z0-9_-]{1,128}$/.test(info.id) || !Number.isSafeInteger(info.sizeBytes) ||
       info.sizeBytes < 1 || info.sizeBytes > 50*1024*1024 || !['image','file'].includes(info.type)) {
     throw new Error('此附件无法在手机保存')
   }
   const payload: AssetRequest = {resource:{_tag:'attachment',attachmentId:info.id,fileName:info.name,mimeType:info.mimeType}}
-  const link = await studioRead(s,'assets.createUrl',payload) as AssetLink
-  if (!/^\/api\/assets\/(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[^/\\?#\s]+$/.test(link.relativeUrl)) {
-    throw new Error('Studio 返回的附件地址无效')
-  }
+  const address = await resolveAsset(s,payload)
   const conn = http.createHttp()
   try {
-    const response = await conn.request(s.origin + link.relativeUrl,{
+    const response = await conn.request(address,{
       method:http.RequestMethod.GET, maxRedirects:0, usingCache:false, connectTimeout:8000, readTimeout:40000,
       maxLimit:50*1024*1024, expectDataType:http.HttpDataType.ARRAY_BUFFER
     })
@@ -312,4 +439,41 @@ export async function fetchMcp(s: Session): Promise<McpGateway> {
 export async function fetchFolders(s: Session, path: string): Promise<FolderListing> {
   const result = await rpc(s, browseFrame(path), 'browse')
   return { parentPath: result.parentPath || path, entries: result.entries || [] }
+}
+
+interface DevicePairInput { label?: string; scopes: string[] }
+interface PairingOutput { id: string; expiresAt: string; credential: string; purpose?: string; access?: string }
+interface RevokeInput { id:string }
+interface RevokedPairing { revoked: boolean }
+
+export async function issueDevicePairing(s: Session,scopes: string[],label: string): Promise<PairingOutput> {
+  const payload: DevicePairInput = {scopes:scopes}
+  if (label) payload.label = label
+  const raw = await request(s,'/api/auth/pairing-token',true,JSON.stringify(payload),'application/json')
+  return JSON.parse(raw) as PairingOutput
+}
+
+export async function revokeDevicePairing(s: Session,id: string): Promise<boolean> {
+  const input: RevokeInput = {id:id}
+  const raw = await request(s,'/api/auth/pairing-links/revoke',true,JSON.stringify(input),'application/json')
+  return (JSON.parse(raw) as RevokedPairing).revoked === true
+}
+
+interface PeerCodeRequest { label: string; access: string; purpose: string }
+
+export async function issuePeerApproval(s: Session,access: string): Promise<PairingOutput> {
+  const input: PeerCodeRequest = {label:'Studio peer',access:access,purpose:'peer-link'}
+  const raw = await request(s,'/api/auth/pairing-token',true,JSON.stringify(input),'application/json')
+  const result = JSON.parse(raw) as PairingOutput
+  if (result.purpose !== 'peer-link' || result.access !== access || !result.id || !result.credential ||
+    !(Date.parse(result.expiresAt) > Date.now())) throw new Error('peer-unsupported')
+  return result
+}
+
+// Deleting a saved alternate endpoint must never remove the current Studio.
+export async function removeIdleStudio(key:string,active:string): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/.test(key) || !active || key === active) throw new Error('active-studio')
+  const current = await restore()
+  if (current?.workspaceKey !== active) throw new Error('changed-studio')
+  await removeSession(key)
 }

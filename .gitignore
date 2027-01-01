@@ -9,3 +9,4 @@ local.properties
 *.p7b
 *.cer
 *.csr
+__pycache__/

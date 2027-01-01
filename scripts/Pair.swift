@@ -59,7 +59,9 @@ func verify(_ origin:String) {
     }
 }
 
+let wantsUsage = CommandLine.arguments.contains("--usage")
 let wantsFolders = CommandLine.arguments.contains("--browse")
+let wantsTerminal = CommandLine.arguments.contains("--terminal")
 func issue() -> String {
     let tool = Process()
     tool.environment = ProcessInfo.processInfo.environment.merging(["T3CODE_HOME":base.path]) { _,value in value }
@@ -67,7 +69,9 @@ func issue() -> String {
     tool.arguments = ["auth","pairing","create","--base-dir",base.path,
                       "--scope","orchestration:read","--scope","orchestration:operate",
                       "--ttl","5m","--label","T3 Pocket","--json"]
+    if wantsUsage { tool.arguments?.append(contentsOf:["--scope","diagnostics:read"]) }
     if wantsFolders { tool.arguments?.append(contentsOf:["--scope","filesystem:read"]) }
+    if wantsTerminal { tool.arguments?.append(contentsOf:["--scope","terminal:read","--scope","terminal:operate"]) }
     let pipe = Pipe()
     tool.standardOutput = pipe
     tool.standardError = FileHandle.nullDevice
@@ -102,7 +106,9 @@ app.activate(ignoringOtherApps:true)
 let confirm = NSAlert()
 confirm.messageText = "为 T3 Pocket 生成一次性配对码？"
 confirm.informativeText = "请核对你的 cpolar 地址\n\(origin)\n\n扫码设备可读取会话并向 Studio 下达指令。请只用自己的手机扫码。"
-if wantsFolders { confirm.informativeText += "\n\n此二维码还授予 T3 Code 的文件系统只读权限，用于在手机上选目录。" }
+if wantsUsage { confirm.informativeText += "\n\n允许此设备读取 Studio 用量和诊断信息。" }
+if wantsFolders { confirm.informativeText += "\n\n允许设备读取 Studio 可访问的目录和文件，包括选目录和预览文件。" }
+if wantsTerminal { confirm.informativeText += "\n\n此二维码还授予终端操作权限，允许手机在这台 Mac 上运行命令。" }
 confirm.addButton(withTitle:"生成配对码")
 confirm.addButton(withTitle:"取消")
 guard confirm.runModal() == .alertFirstButtonReturn else { exit(0) }

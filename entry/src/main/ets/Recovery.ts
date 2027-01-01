@@ -1,3 +1,5 @@
+import type { Command, PhotoInfo, Thread } from './Wire'
+
 export interface SnapshotVersion { eventLogId?: string; snapshotSequence?: number }
 
 // HTTP returns full snapshots, so a sequence jump is a replacement, never a delta.
@@ -18,11 +20,31 @@ export function threadStreamChanged(item: StreamChange, threadId: string, cursor
     (item.kind !== 'event' || item.event?.threadId === threadId)
 }
 
+export interface OfflineEntry {
+  command: Command
+  workspaceKey: string
+  environmentId: string
+  projectId: string
+  runtimeMode?: string
+  interactionMode?: string
+  attachment?: PhotoInfo
+  attempted?: boolean
+  error?: string
+}
+
+export function offlineMatches(entry: OfflineEntry, workspace: string, environment: string, thread: Thread): boolean {
+  return entry.workspaceKey === workspace && entry.environmentId === environment &&
+    entry.command.threadId === thread.id && entry.projectId === thread.projectId &&
+    entry.runtimeMode === thread.runtimeMode && entry.interactionMode === thread.interactionMode &&
+    !thread.deletedAt && !thread.archivedAt && !thread.pendingRuntimeRequest
+}
+
 export interface PendingSend {
   workspaceKey: string
   threadId: string
   commandId: string
   messageId: string
+  appliesModel?: boolean
 }
 
 export function matchesSend(pending: PendingSend, workspaceKey: string, threadId: string,
