@@ -10,3 +10,17 @@ local.properties
 *.cer
 *.csr
 __pycache__/
+.env
+.env.*
+*.jks
+*.pfx
+*.keystore
+*.pem
+*.key
+*.hap
+*.app
+.DS_Store
+*.mobileprovision
+*.crt
+*.der
+*.p8

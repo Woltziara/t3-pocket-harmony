@@ -3034,7 +3034,7 @@ struct Index {
         })
       })
     } else if (section === 'about') {
-      Text('T3 Pocket 0.1.7').fontSize(12).fontColor(grey)
+      Text('T3 Pocket 0.1.8').fontSize(12).fontColor(grey)
     } else if (section === 'tasks') {
       this.settingLink('查看工作流运行', '搜索运行、查看步骤和处理需要回答的问题', () => this.enterWorkflows())
     } else if (section === 'archive') {

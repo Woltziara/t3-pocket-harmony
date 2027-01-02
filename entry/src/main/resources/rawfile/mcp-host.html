@@ -80,7 +80,7 @@ function mountDocument(html, proof, enabled=false) {
     const fail=(code,message)=>respond({...response,error:{code,message}})
     if (method==='ui/initialize') {
       response.result={
-        protocolVersion:'2026-01-26',hostInfo:{name:'T3 Pocket',version:'0.1.7'},
+        protocolVersion:'2026-01-26',hostInfo:{name:'T3 Pocket',version:'0.1.8'},
         hostCapabilities:enabled?{serverResources:{},serverTools:{},updateModelContext:{text:{},structuredContent:{}}}:{},
         hostContext:{displayMode:'fullscreen',availableDisplayModes:['fullscreen'],platform:'mobile',
           locale:navigator.language,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}
